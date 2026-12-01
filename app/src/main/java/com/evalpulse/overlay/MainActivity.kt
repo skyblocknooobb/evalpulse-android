@@ -289,7 +289,6 @@ class MainActivity : AppCompatActivity() {
               <button class="ep-min-btn" id="ep-min">✕</button>
             </div>
 
-            <!-- ANALYZE TAB -->
             <div class="ep-pane act" id="pane-analyze">
               <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
               <div class="ep-row2">
@@ -326,7 +325,6 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
-            <!-- AUTOPLAY TAB -->
             <div class="ep-pane" id="pane-auto">
               <div class="ep-chk-row">
                 <span>Enable Autoplay Moves</span>
@@ -348,7 +346,6 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
-            <!-- CONFIG TAB -->
             <div class="ep-pane" id="pane-config">
               <div class="ep-field" style="margin-bottom: 6px;">
                 <span class="ep-lbl">Manual Side Override</span>
@@ -368,7 +365,6 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
-            <!-- ABOUT TAB -->
             <div class="ep-pane" id="pane-about">
               <div class="ep-about-box">
                 <h4>⚡ EvalPulse v2.3</h4>
@@ -397,4 +393,383 @@ class MainActivity : AppCompatActivity() {
           `;
           document.body.appendChild(wrap);
 
-          const pill = document.createEle
+          const pill = document.createElement('button');
+          pill.className = 'ep-pill';
+          pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round"/></svg><span id="ep-pill-txt">EvalPulse</span>`;
+          document.body.appendChild(pill);
+
+          wrap.querySelectorAll('.ep-tab').forEach(btn => {
+            btn.onclick = () => {
+              wrap.querySelectorAll('.ep-tab').forEach(b => b.classList.remove('act'));
+              wrap.querySelectorAll('.ep-pane').forEach(p => p.classList.remove('act'));
+              btn.classList.add('act');
+              document.getElementById('pane-' + btn.dataset.t).classList.add('act');
+            };
+          });
+
+          document.getElementById('ep-min').onclick = () => { wrap.classList.add('hidden'); pill.classList.add('vis'); };
+          pill.onclick = () => { wrap.classList.remove('hidden'); pill.classList.remove('vis'); };
+
+          let drag = null;
+          const hdr = document.getElementById('ep-drag-hdr');
+          hdr.addEventListener('pointerdown', e => {
+            if (e.target.closest('button')) return;
+            const r = wrap.getBoundingClientRect();
+            drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+            wrap.style.left = r.left + 'px'; wrap.style.top = r.top + 'px';
+            wrap.style.right = 'auto'; wrap.style.bottom = 'auto';
+          });
+          hdr.addEventListener('pointermove', e => {
+            if (!drag) return;
+            wrap.style.left = Math.max(4, Math.min(window.innerWidth - wrap.offsetWidth - 4, drag.l + (e.clientX - drag.x))) + 'px';
+            wrap.style.top = Math.max(4, Math.min(window.innerHeight - wrap.offsetHeight - 4, drag.t + (e.clientY - drag.y))) + 'px';
+          });
+          hdr.addEventListener('pointerup', () => { drag = null; });
+
+          document.getElementById('ep-style').onchange = e => { activeStyle = e.target.value; saveCfg(); };
+          document.getElementById('ep-elo').onchange = e => {
+            let v = parseInt(e.target.value, 10) || 1600;
+            if (v >= 3200) { isMaxElo = true; targetElo = 3650; e.target.value = 3200; }
+            else { isMaxElo = false; targetElo = Math.max(800, Math.min(3190, v)); e.target.value = targetElo; }
+            saveCfg();
+          };
+          document.getElementById('ep-dep').onchange = e => {
+            targetDepth = Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 14));
+            e.target.value = targetDepth; saveCfg();
+          };
+          document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
+          document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
+          document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
+          document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
+          document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
+          document.getElementById('ep-side').onchange = e => { manualSide = e.target.value; saveCfg(); };
+
+          function executeAutoPlayMove(uci) {
+            clearTimeout(autoPlayTimer);
+            if (!autoPlay || !running || !uci || uci.length < 4) return;
+            const board = document.querySelector('wc-chess-board');
+            if (!board) return;
+
+            const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
+            const waitMs = Math.max(220, Math.round(autoDelaySec * 1000 * jitter));
+
+            autoPlayTimer = setTimeout(() => {
+              if (!running || !autoPlay) return;
+              const rect = board.getBoundingClientRect();
+              const flipped = board.classList.contains('flipped');
+              const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
+              let fx = m[uci[0]], fy = parseInt(uci[1], 10) - 1;
+              let tx = m[uci[2]], ty = parseInt(uci[3], 10) - 1;
+              if (flipped) { fx = 7 - fx; fy = 7 - fy; tx = 7 - tx; ty = 7 - ty; }
+
+              const sqW = rect.width / 8, sqH = rect.height / 8;
+              const x1 = rect.left + (fx + 0.5) * sqW, y1 = rect.top + (7 - fy + 0.5) * sqH;
+              const x2 = rect.left + (tx + 0.5) * sqW, y2 = rect.top + (7 - ty + 0.5) * sqH;
+
+              const fire = (type, x, y) => {
+                const el = document.elementFromPoint(x, y) || board;
+                el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1 }));
+                el.dispatchEvent(new MouseEvent(type.replace('pointer', 'mouse'), { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+              };
+
+              fire('pointerdown', x1, y1);
+              fire('pointerup', x1, y1);
+              setTimeout(() => {
+                fire('pointerdown', x2, y2);
+                fire('pointerup', x2, y2);
+                if (uci.length === 5) {
+                  setTimeout(() => {
+                    const promo = document.querySelector(`.promotion-piece.${'$'}{playerColor}${'$'}{uci[4]}`);
+                    promo?.click();
+                  }, 140);
+                }
+              }, 70);
+            }, waitMs);
+          }
+
+          function getBoardGrid() {
+            const board = document.querySelector('wc-chess-board');
+            if (!board || board.querySelector('.dragging')) return null;
+            const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+            let wk = 0, bk = 0, total = 0;
+            for (const p of board.querySelectorAll('.piece')) {
+              let type = null, sq = null;
+              for (const c of p.classList) {
+                if (c.length === 2 && (c[0] === 'w' || c[0] === 'b')) type = c;
+                else if (c.startsWith('square-')) sq = c.slice(7);
+              }
+              if (!type || !sq || sq.length < 2) continue;
+              const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
+              const r = parseInt(sq[1], 10) - 1;
+              if (f >= 0 && f < 8 && r >= 0 && r < 8) {
+                const ch = type[0] === 'b' ? type[1] : type[1].toUpperCase();
+                if (ch === 'K') wk++;
+                if (ch === 'k') bk++;
+                grid[7 - r][f] = ch;
+                total++;
+              }
+            }
+            if (wk !== 1 || bk !== 1 || total < 2) return null;
+            return grid;
+          }
+
+          function gridToPlacement(grid) {
+            return grid.map(row => {
+              let s = '', e = 0;
+              for (const c of row) {
+                if (c) { if (e) { s += e; e = 0; } s += c; }
+                else e++;
+              }
+              if (e) s += e;
+              return s;
+            }).join('/');
+          }
+
+          function detectOpeningName(fen) {
+            const p = fen.split(' ')[0];
+            if (p === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') return 'Starting Position';
+            if (p.startsWith('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'King’s Pawn Opening';
+            if (p.startsWith('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR')) return 'Queen’s Pawn Opening';
+            if (p.startsWith('rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR')) return 'English Opening';
+            if (p.startsWith('rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R')) return 'Reti Opening';
+            if (p.includes('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Open Game';
+            if (p.includes('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPN/RNBQKBNR') || p.includes('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Sicilian Defense';
+            if (p.includes('rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'French Defense';
+            if (p.includes('rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Caro-Kann Defense';
+            if (p.includes('rnbqkbnr/pppppp1p/6p1/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Modern Defense';
+            if (p.includes('rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR')) return 'Closed Game';
+            return 'Custom / Active Game';
+          }
+
+          function buildFen(grid, side) {
+            if (grid[7][4] !== 'K') { castlingState.K = false; castlingState.Q = false; }
+            if (grid[7][7] !== 'R') castlingState.K = false;
+            if (grid[7][0] !== 'R') castlingState.Q = false;
+            if (grid[0][4] !== 'k') { castlingState.k = false; castlingState.q = false; }
+            if (grid[0][7] !== 'r') castlingState.k = false;
+            if (grid[0][0] !== 'r') castlingState.q = false;
+            let c = '';
+            if (castlingState.K) c += 'K';
+            if (castlingState.Q) c += 'Q';
+            if (castlingState.k) c += 'k';
+            if (castlingState.q) c += 'q';
+            return `${'$'}{gridToPlacement(grid)} ${'$'}{side} ${'$'}{c || '-'} - 0 1`;
+          }
+
+          function pickPersonalityMove(list, grid) {
+            const top = list[0];
+            if (activeStyle === 'best' || list.length === 1) return { cand: top, note: 'Engine Top Line' };
+            const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
+            let best = { cand: top, score: -9999, note: '' };
+            for (let i = 0; i < list.length; i++) {
+              const c = list[i];
+              const drop = top.cp - c.cp;
+              const ff = m[c.move[0]], fr = 8 - parseInt(c.move[1], 10);
+              const tf = m[c.move[2]], tr = 8 - parseInt(c.move[3], 10);
+              const pc = (grid?.[fr]?.[ff] || 'p').toLowerCase();
+              const isCap = Boolean(grid?.[tr]?.[tf]);
+              const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
+              const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
+              let bonus = 0, note = '';
+              if (activeStyle === 'tal') {
+                if (drop > 125) continue;
+                if (isCap) bonus += 50; if (isFwd) bonus += 35; if (isCenter) bonus += 25;
+                note = 'Tal: Sharp initiative';
+              } else if (activeStyle === 'magnus') {
+                if (drop > 65) continue;
+                if (pc === 'k' || pc === 'r' || isCenter) bonus += 35;
+                note = 'Magnus: Endgame & squeeze';
+              } else if (activeStyle === 'fischer') {
+                if (drop > 55) continue;
+                if (isCenter) bonus += 40; if (pc === 'b' || pc === 'n') bonus += 25;
+                note = 'Fischer: Classical central play';
+              } else if (activeStyle === 'karpov') {
+                if (drop > 65) continue;
+                if (!isCap && isCenter) bonus += 45;
+                note = 'Karpov: Prophylactic restriction';
+              } else if (activeStyle === 'trickster') {
+                if (drop > 115) continue;
+                if (pc === 'n' || pc === 'q') bonus += 45;
+                note = 'Trickster: Tactical complications';
+              } else if (activeStyle === 'bullet') {
+                if (drop > 95) continue;
+                if (isCap || isFwd) bonus += 40;
+                note = 'Bullet: Practical tempo move';
+              } else {
+                if (drop > 85) continue;
+                if (pc === 'n' || pc === 'b' || isCenter) bonus += 30;
+                note = 'Human: Natural development';
+              }
+              if (c.cp + bonus > best.score) best = { cand: c, score: c.cp + bonus, note };
+            }
+            return { cand: best.cand, note: best.note || 'Engine Top Line' };
+          }
+
+          function drawArrows(primary, engineTop, threat, flipped) {
+            document.getElementById('ep-arrow-svg')?.remove();
+            activeArrows = { primary, engineTop, threat, flipped };
+            const board = document.querySelector('wc-chess-board');
+            if (!board || !primary) return;
+
+            const svgNS = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(svgNS, 'svg');
+            svg.id = 'ep-arrow-svg';
+            svg.setAttribute('viewBox', '0 0 800 800');
+            svg.innerHTML = `<defs>
+              <marker id="ep-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#22d3ee"/></marker>
+              <marker id="ep-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#10b981"/></marker>
+              <marker id="ep-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#fb7185"/></marker>
+            </defs>`;
+
+            function addLine(uci, color, mid, w, dash) {
+              if (!uci || uci.length < 4) return;
+              const m = { a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8 };
+              let fx = m[uci[0]], fy = parseInt(uci[1],10), tx = m[uci[2]], ty = parseInt(uci[3],10);
+              if (flipped) { fx = 9-fx; fy = 9-fy; tx = 9-tx; ty = 9-ty; }
+              const x1 = (fx - 0.5)*100, y1 = (8 - fy + 0.5)*100, x2 = (tx - 0.5)*100, y2 = (8 - ty + 0.5)*100;
+              const len = Math.hypot(x2-x1, y2-y1);
+              if (len < 1) return;
+              const ux = (x2-x1)/len, uy = (y2-y1)/len;
+              const l = document.createElementNS(svgNS, 'line');
+              l.setAttribute('x1', x1 + ux*18); l.setAttribute('y1', y1 + uy*18);
+              l.setAttribute('x2', x2 - ux*24); l.setAttribute('y2', y2 - uy*24);
+              l.setAttribute('stroke', color); l.setAttribute('stroke-width', w);
+              l.setAttribute('stroke-linecap', 'round');
+              if (dash) l.setAttribute('stroke-dasharray', '16 14');
+              l.setAttribute('marker-end', `url(#${'$'}{mid})`);
+              svg.appendChild(l);
+            }
+
+            if (engineTop && engineTop !== primary) addLine(engineTop, '#10b981', 'ep-m', '11', false);
+            if (showThreat && threat) addLine(threat, '#fb7185', 'ep-r', '10', true);
+            addLine(primary, '#22d3ee', 'ep-c', '16', false);
+            board.appendChild(svg);
+          }
+
+          window.onNativeSfLine = function(line) {
+            if (!running) return;
+            if (line.startsWith('info') && line.includes(' pv ')) {
+              const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
+              const pv = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)(?:\s+([a-h][1-8][a-h][1-8][qrbn]?))?/);
+              const cpM = line.match(/score cp (-?\d+)/);
+              const mtM = line.match(/score mate (-?\d+)/);
+              if (pv) {
+                const mate = mtM ? parseInt(mtM[1], 10) : null;
+                const cp = mate !== null ? (mate > 0 ? 10000 - mate : -10000 - mate) : (cpM ? parseInt(cpM[1], 10) : 0);
+                pvCandidates[mpv] = { move: pv[1], reply: pv[2] || null, cp, mate };
+              }
+            } else if (line.startsWith('bestmove')) {
+              const list = Object.keys(pvCandidates).sort((a,b)=>a-b).map(k=>pvCandidates[k]);
+              pvCandidates = {};
+              if (!list.length) return;
+              const top = list[0];
+              const whiteCp = currentSide === 'b' ? -top.cp : top.cp;
+
+              const evStr = top.mate !== null ? `M${'$'}{Math.abs(top.mate)}` : (whiteCp > 0 ? `+${'$'}{(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
+              document.getElementById('ep-ev').textContent = evStr;
+
+              if (currentSide === playerColor) {
+                const g = getBoardGrid();
+                const picked = pickPersonalityMove(list, g);
+                const chosen = picked.cand;
+                const mvText = `${'$'}{chosen.move.slice(0,2)} → ${'$'}{chosen.move.slice(2,4)}`;
+                document.getElementById('ep-mv').textContent = mvText;
+                document.getElementById('ep-pill-txt').textContent = `${'$'}{mvText} (${'$'}{evStr})`;
+                document.getElementById('ep-rs').textContent = `${'$'}{picked.note} · ${'$'}{chosen.move}`;
+                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${'$'}{chosen.reply.slice(0,2)} → ${'$'}{chosen.reply.slice(2,4)}` : '';
+                drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
+                executeAutoPlayMove(chosen.move);
+              } else {
+                document.getElementById('ep-mv').textContent = 'Opponent turn';
+                document.getElementById('ep-pill-txt').textContent = `Opp (${'$'}{evStr})`;
+                document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
+                document.getElementById('ep-th').textContent = '';
+              }
+            }
+          };
+
+          function startEngineSession() {
+            const board = document.querySelector('wc-chess-board');
+            if (!board) return false;
+            running = true;
+            const btn = document.getElementById('ep-start');
+            btn.textContent = '■ Stop Analysis';
+            btn.classList.add('stop');
+
+            if (manualSide === 'w') playerColor = 'w';
+            else if (manualSide === 'b') playerColor = 'b';
+            else playerColor = board.classList.contains('flipped') ? 'b' : 'w';
+
+            castlingState = { K: true, Q: true, k: true, q: true };
+
+            const g = getBoardGrid();
+            if (g) {
+              lastPlacement = gridToPlacement(g);
+              const fen = buildFen(g, 'w');
+              document.getElementById('ep-eco').textContent = detectOpeningName(fen);
+              currentSide = board.classList.contains('flipped') ? 'b' : 'w';
+              pvCandidates = {};
+              NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo);
+            }
+
+            boardObserver?.disconnect();
+            boardObserver = new MutationObserver(() => {
+              if (activeArrows.primary && !document.getElementById('ep-arrow-svg')) {
+                drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
+              }
+              clearTimeout(debounceTimer);
+              debounceTimer = setTimeout(() => {
+                const ng = getBoardGrid();
+                if (!ng) return;
+                const np = gridToPlacement(ng);
+                if (np === lastPlacement) return;
+                lastPlacement = np;
+
+                const fen = buildFen(ng, currentSide);
+                document.getElementById('ep-eco').textContent = detectOpeningName(fen);
+                currentSide = currentSide === 'w' ? 'b' : 'w';
+
+                document.getElementById('ep-arrow-svg')?.remove();
+                activeArrows.primary = null;
+                pvCandidates = {};
+                NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo);
+              }, 260);
+            });
+            boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+            return true;
+          }
+
+          function stopEngineSession() {
+            running = false;
+            clearTimeout(autoPlayTimer);
+            boardObserver?.disconnect();
+            NativeStockfish.stop();
+            document.getElementById('ep-arrow-svg')?.remove();
+            activeArrows.primary = null;
+            const btn = document.getElementById('ep-start');
+            btn.textContent = '▶ Start Analysis';
+            btn.classList.remove('stop');
+            document.getElementById('ep-mv').textContent = 'Stopped';
+            document.getElementById('ep-pill-txt').textContent = 'EvalPulse';
+          }
+
+          document.getElementById('ep-start').onclick = () => {
+            if (running) stopEngineSession();
+            else if (!startEngineSession()) alert('Open a game board on Chess.com first!');
+          };
+
+          setInterval(() => {
+            if (autoStart && !running && document.querySelector('wc-chess-board .piece')) {
+              startEngineSession();
+            }
+          }, 1200);
+        })();
+        """.trimIndent()
+        view?.evaluateJavascript(js, null)
+    }
+
+    override fun onDestroy() {
+        sfProcess?.destroy()
+        super.onDestroy()
+    }
+}
