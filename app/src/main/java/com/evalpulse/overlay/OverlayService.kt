@@ -3,6 +3,7 @@ package com.evalpulse.overlay
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -101,6 +102,8 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotification()
+
         val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent?.getParcelableExtra("DATA", Intent::class.java)
@@ -110,9 +113,18 @@ class OverlayService : Service() {
         }
 
         if (resultCode == Activity.RESULT_OK && data != null) {
-            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = mgr.getMediaProjection(resultCode, data)
-            setupVirtualDisplay()
+            try {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection = mgr.getMediaProjection(resultCode, data)
+                mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        stopBoardLoop()
+                    }
+                }, mainHandler)
+                setupVirtualDisplay()
+            } catch (e: Exception) {
+                reasonText?.text = "Capture init error: ${e.message}"
+            }
         }
         return START_NOT_STICKY
     }
@@ -128,7 +140,12 @@ class OverlayService : Service() {
             .setContentText("Stockfish 19 NNUE running")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
-        startForeground(101, notif)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(101, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(101, notif)
+        }
     }
 
     private fun setupVirtualDisplay() {
@@ -160,7 +177,7 @@ class OverlayService : Service() {
     private fun setupHudOverlay() {
         val hud = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xF012131A.toInt())
+            setBackgroundColor(0xF212131A.toInt())
             setPadding(24, 20, 24, 20)
         }
 
@@ -356,7 +373,6 @@ class OverlayService : Service() {
         hud.addView(threatText)
         hud.addView(footerText)
 
-        // Allow typing in EditTexts by removing FLAG_NOT_FOCUSABLE when tapped
         val hudParams = WindowManager.LayoutParams(
             (screenW * 0.90).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -364,8 +380,8 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = 40
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 110
         }
 
         makeViewDraggable(hud, header, hudParams)
@@ -390,9 +406,9 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
+            gravity = Gravity.TOP or Gravity.END
             x = 30
-            y = 60
+            y = 140
         }
         fabView = fab
         windowManager.addView(fab, fabParams)
@@ -414,7 +430,7 @@ class OverlayService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initX + (event.rawX - touchX).toInt()
-                    params.y = initY - (event.rawY - touchY).toInt()
+                    params.y = initY + (event.rawY - touchY).toInt()
                     windowManager.updateViewLayout(target, params)
                     true
                 }
@@ -436,14 +452,14 @@ class OverlayService : Service() {
             }
             val textPaint = Paint().apply {
                 color = 0xFFEAB308.toInt()
-                textSize = 48f
+                textSize = 44f
                 textAlign = Paint.Align.CENTER
                 isFakeBoldText = true
             }
             override fun onDraw(canvas: Canvas) {
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
                 val msg = if (step == 0) "TAP TOP-LEFT CORNER OF BOARD" else "NOW TAP BOTTOM-RIGHT CORNER"
-                canvas.drawText(msg, width / 2f, height * 0.25f, textPaint)
+                canvas.drawText(msg, width / 2f, height * 0.22f, textPaint)
             }
         }
 
