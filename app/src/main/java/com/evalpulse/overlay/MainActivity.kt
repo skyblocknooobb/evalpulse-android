@@ -1,4 +1,4 @@
-package com.evalpulse.overlay
+package com.skyblocknooobb.evalpulse
 
 import android.annotation.SuppressLint
 import android.graphics.Color
@@ -142,10 +142,10 @@ class MainActivity : AppCompatActivity() {
     private fun injectEvalPulse(view: WebView?) {
         val js = """
         (function() {
-          if (window.__epV2Injected) return;
-          window.__epV2Injected = true;
+          if (window.__epV22Injected) return;
+          window.__epV22Injected = true;
 
-          const STORE = 'evalpulse_v2_cfg';
+          const STORE = 'evalpulse_v22_cfg';
           let cfg = {};
           try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
           let autoPlay = cfg.autoPlay ?? false;
           let autoDelaySec = cfg.autoDelaySec ?? 1.2;
           let humanVarPct = cfg.humanVarPct ?? 35;
-          let hapticOn = cfg.hapticOn ?? true;
+          let manualSide = cfg.manualSide ?? 'auto'; // 'auto' | 'w' | 'b'
 
           let playerColor = 'w';
           let currentSide = 'w';
@@ -178,7 +178,6 @@ class MainActivity : AppCompatActivity() {
           let debounceTimer = null;
           let autoPlayTimer = null;
 
-          // Common Opening Book Placements (Chess.com style Book Move detection)
           const BOOK_POSITIONS = new Set([
             'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR',
             'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR',
@@ -212,7 +211,7 @@ class MainActivity : AppCompatActivity() {
               localStorage.setItem(STORE, JSON.stringify({
                 elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
                 showThreat, showEvalBar, showBadges, autoStart, autoPlay,
-                autoDelaySec, humanVarPct, hapticOn
+                autoDelaySec, humanVarPct, manualSide
               }));
             } catch {}
           }
@@ -252,17 +251,17 @@ class MainActivity : AppCompatActivity() {
             }
             .ep-brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
             .ep-brand span { background: var(--ep-grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-            .ep-tabs { display: flex; gap: 4px; background: #131a26; padding: 3px; border-radius: 8px; }
+            .ep-tabs { display: flex; gap: 3px; background: #131a26; padding: 3px; border-radius: 8px; }
             .ep-tab {
               border: none; background: transparent; color: var(--ep-muted);
-              font-size: 10px; font-weight: 700; padding: 4px 8px; border-radius: 6px;
+              font-size: 9.5px; font-weight: 700; padding: 4px 6px; border-radius: 6px;
             }
             .ep-tab.act { background: var(--ep-card); color: var(--ep-cyan); }
             .ep-min-btn {
               border: 1px solid var(--ep-border); background: var(--ep-card); color: var(--ep-muted);
               border-radius: 7px; width: 26px; height: 26px; font-size: 11px; font-weight: 700;
             }
-            .ep-pane { padding: 10px 12px; display: none; }
+            .ep-pane { padding: 10px 12px; display: none; max-height: 280px; overflow-y: auto; }
             .ep-pane.act { display: block; }
             .ep-cta {
               width: 100%; height: 36px; border: none; border-radius: 10px;
@@ -287,9 +286,10 @@ class MainActivity : AppCompatActivity() {
             }
             .ep-out-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
             .ep-mv { font-family: monospace; font-size: 15px; font-weight: 800; color: var(--ep-cyan); }
-            .ep-acc-pills { display: flex; gap: 5px; font-size: 10px; font-weight: 700; }
+            .ep-acc-pills { display: flex; gap: 5px; font-size: 10px; font-weight: 700; align-items: center; }
             .ep-acc { background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 5px; color: var(--ep-muted); }
             .ep-acc b { color: var(--ep-mint); }
+            .ep-reset-acc { background: transparent; border: none; color: #fb7185; font-size: 11px; font-weight: 700; cursor: pointer; padding: 0 2px; }
             .ep-ev { font-family: monospace; font-size: 11px; font-weight: 800; background: rgba(34,211,238,0.14); color: var(--ep-cyan); padding: 2px 6px; border-radius: 5px; }
             .ep-rs { font-size: 11px; color: #cbd5e1; line-height: 1.3; }
             .ep-th { font-size: 10px; color: #fb7185; margin-top: 3px; }
@@ -299,11 +299,12 @@ class MainActivity : AppCompatActivity() {
               padding: 7px 10px; margin-bottom: 6px; font-size: 11.5px; font-weight: 600;
             }
             .ep-chk-row input[type="checkbox"] { accent-color: #22d3ee; width: 16px; height: 16px; }
+            .ep-about-box { font-size: 11px; color: #cbd5e1; line-height: 1.45; }
+            .ep-about-box h4 { color: #22d3ee; margin: 6px 0 3px 0; font-size: 12px; }
             .ep-ftr {
               font-size: 9px; color: var(--ep-muted); text-align: center; padding: 5px 8px;
               border-top: 1px solid rgba(255,255,255,0.06); background: rgba(10,14,22,0.5);
             }
-            /* Vertical Evaluation Bar docked inside left edge of board so it's always visible on full-width phones */
             #ep-evalbar {
               position: absolute; top: 2px; bottom: 2px; left: 2px; width: 8px;
               background: rgba(15, 23, 42, 0.88); border-radius: 4px; overflow: hidden;
@@ -314,7 +315,6 @@ class MainActivity : AppCompatActivity() {
               position: absolute; left: 0; right: 0; bottom: 0; height: 52%;
               background: linear-gradient(180deg, #ffffff, #cbd5e1); transition: height 0.35s ease;
             }
-            /* Chess.com-authentic Review Badge */
             .ep-rev-badge {
               position: absolute; width: 22px; height: 22px; border-radius: 50%;
               font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11px; font-weight: 900;
@@ -341,10 +341,12 @@ class MainActivity : AppCompatActivity() {
                 <button class="ep-tab act" data-t="analyze">Analyze</button>
                 <button class="ep-tab" data-t="auto">Auto</button>
                 <button class="ep-tab" data-t="config">Config</button>
+                <button class="ep-tab" data-t="about">About</button>
               </div>
               <button class="ep-min-btn" id="ep-min">✕</button>
             </div>
 
+            <!-- ANALYZE TAB -->
             <div class="ep-pane act" id="pane-analyze">
               <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
               <div class="ep-row2">
@@ -376,6 +378,7 @@ class MainActivity : AppCompatActivity() {
                   <div class="ep-acc-pills">
                     <span class="ep-acc">You <b id="ep-acc-you">—</b></span>
                     <span class="ep-acc">Opp <b id="ep-acc-opp">—</b></span>
+                    <button class="ep-reset-acc" id="ep-res-acc" title="Reset Accuracy Stats">↺</button>
                     <span class="ep-ev" id="ep-ev">+0.3</span>
                   </div>
                 </div>
@@ -384,6 +387,7 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
+            <!-- AUTOPLAY TAB -->
             <div class="ep-pane" id="pane-auto">
               <div class="ep-chk-row">
                 <span>Enable Autoplay Moves</span>
@@ -400,11 +404,21 @@ class MainActivity : AppCompatActivity() {
                 </div>
               </div>
               <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-                Base Delay sets average move wait; Human Pacing Var % randomizes timing naturally around that delay.
+                <b>Base Delay:</b> Average wait time before playing.<br>
+                <b>Human Pacing Var %:</b> Adds natural randomness so moves don't fire at robotic intervals.
               </div>
             </div>
 
+            <!-- CONFIG TAB -->
             <div class="ep-pane" id="pane-config">
+              <div class="ep-field" style="margin-bottom: 6px;">
+                <span class="ep-lbl">Manual Side Override</span>
+                <select class="ep-sel" id="ep-side">
+                  <option value="auto" ${'$'}{manualSide==='auto'?'selected':''}>Auto-Detect (Board Flip)</option>
+                  <option value="w" ${'$'}{manualSide==='w'?'selected':''}>Force White (Bottom)</option>
+                  <option value="b" ${'$'}{manualSide==='b'?'selected':''}>Force Black (Bottom)</option>
+                </select>
+              </div>
               <div class="ep-chk-row">
                 <span>Auto-Start on Board Detected</span>
                 <input type="checkbox" id="ep-autostart" ${'$'}{autoStart?'checked':''}>
@@ -421,9 +435,21 @@ class MainActivity : AppCompatActivity() {
                 <span>Opponent Threat Arrow</span>
                 <input type="checkbox" id="ep-showthr" ${'$'}{showThreat?'checked':''}>
               </div>
-              <div class="ep-chk-row">
-                <span>Subtle Haptic Pulse on Move</span>
-                <input type="checkbox" id="ep-haptic" ${'$'}{hapticOn?'checked':''}>
+            </div>
+
+            <!-- ABOUT TAB -->
+            <div class="ep-pane" id="pane-about">
+              <div class="ep-about-box">
+                <h4>⚡ EvalPulse v2.2</h4>
+                <p style="margin:2px 0 6px 0;">Open-source native chess companion powered by Stockfish 19.</p>
+                <h4>🎨 Arrow Legend</h4>
+                <ul style="margin:0 0 6px 16px; padding:0;">
+                  <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality.</li>
+                  <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
+                  <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
+                </ul>
+                <h4>⏱️ Autoplay Settings</h4>
+                <p style="margin:2px 0;"><b>Base Delay:</b> Target thinking time. <b>Var %:</b> Human-like jitter.</p>
               </div>
             </div>
 
@@ -482,7 +508,8 @@ class MainActivity : AppCompatActivity() {
           document.getElementById('ep-showbar').onchange = e => { showEvalBar = e.target.checked; saveCfg(); updateEvalBar(prevWhiteWinPct, playerColor === 'b'); };
           document.getElementById('ep-showbdg').onchange = e => { showBadges = e.target.checked; saveCfg(); if (!showBadges) document.querySelectorAll('.ep-rev-badge').forEach(x=>x.remove()); };
           document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
-          document.getElementById('ep-haptic').onchange = e => { hapticOn = e.target.checked; saveCfg(); };
+          document.getElementById('ep-side').onchange = e => { manualSide = e.target.value; saveCfg(); };
+          document.getElementById('ep-res-acc').onclick = () => { whiteAccList = []; blackAccList = []; updateAccuracyUI(); };
 
           function cpToWinPct(whiteCp) {
             return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * whiteCp)) - 1);
@@ -509,15 +536,14 @@ class MainActivity : AppCompatActivity() {
             const board = document.querySelector('wc-chess-board');
             if (!board) return;
 
-            // Chess.com authentic badge palette & thresholds
-            let label = '★', bg = '#81b64c'; // Chess.com Best Green
-            if (isBook) { label = '📖'; bg = '#a88865'; } // Chess.com Book Brown
-            else if (winLoss <= 0.5) { label = '★'; bg = '#81b64c'; } // Best Move
-            else if (winLoss <= 2.0) { label = '✓'; bg = '#96bc4b'; } // Excellent
-            else if (winLoss <= 5.0) { label = '!'; bg = '#5c8bb0'; } // Good / Great
-            else if (winLoss <= 10.0) { label = '?!'; bg = '#f7c631'; } // Inaccuracy
-            else if (winLoss <= 20.0) { label = '?'; bg = '#e6912c'; } // Mistake
-            else { label = '??'; bg = '#ca3431'; } // Blunder
+            let label = '★', bg = '#81b64c';
+            if (isBook) { label = '📖'; bg = '#a88865'; }
+            else if (winLoss <= 0.5) { label = '★'; bg = '#81b64c'; }
+            else if (winLoss <= 2.0) { label = '✓'; bg = '#96bc4b'; }
+            else if (winLoss <= 5.0) { label = '!'; bg = '#5c8bb0'; }
+            else if (winLoss <= 10.0) { label = '?!'; bg = '#f7c631'; }
+            else if (winLoss <= 20.0) { label = '?'; bg = '#e6912c'; }
+            else { label = '??'; bg = '#ca3431'; }
 
             const m = { a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8 };
             let fx = m[destSq[0]], fy = parseInt(destSq[1], 10);
@@ -597,10 +623,7 @@ class MainActivity : AppCompatActivity() {
 
           function getBoardGrid() {
             const board = document.querySelector('wc-chess-board');
-            if (!board) return null;
-            // Skip mid-animation frames where Chess.com temporarily attaches 'dragging' or 'animating'
-            if (board.querySelector('.dragging')) return null;
-
+            if (!board || board.querySelector('.dragging')) return null;
             const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
             let wk = 0, bk = 0, total = 0;
             for (const p of board.querySelectorAll('.piece')) {
@@ -679,10 +702,8 @@ class MainActivity : AppCompatActivity() {
           function pickPersonalityMove(list, grid) {
             const top = list[0];
             if (activeStyle === 'best' || list.length === 1) return { cand: top, note: 'Engine Top Line' };
-
             const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
             let best = { cand: top, score: -9999, note: '' };
-
             for (let i = 0; i < list.length; i++) {
               const c = list[i];
               const drop = top.cp - c.cp;
@@ -693,7 +714,6 @@ class MainActivity : AppCompatActivity() {
               const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
               const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
               let bonus = 0, note = '';
-
               if (activeStyle === 'tal') {
                 if (drop > 125) continue;
                 if (isCap) bonus += 50; if (isFwd) bonus += 35; if (isCenter) bonus += 25;
@@ -809,7 +829,6 @@ class MainActivity : AppCompatActivity() {
                 document.getElementById('ep-rs').textContent = `${'$'}{picked.note} · ${'$'}{chosen.move}`;
                 document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${'$'}{chosen.reply.slice(0,2)} → ${'$'}{chosen.reply.slice(2,4)}` : '';
                 drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
-                if (hapticOn && navigator.vibrate) navigator.vibrate(25);
                 executeAutoPlayMove(chosen.move);
               } else {
                 document.getElementById('ep-mv').textContent = 'Opponent turn';
@@ -828,7 +847,10 @@ class MainActivity : AppCompatActivity() {
             btn.textContent = '■ Stop Analysis';
             btn.classList.add('stop');
 
-            playerColor = board.classList.contains('flipped') ? 'b' : 'w';
+            if (manualSide === 'w') playerColor = 'w';
+            else if (manualSide === 'b') playerColor = 'b';
+            else playerColor = board.classList.contains('flipped') ? 'b' : 'w';
+
             castlingState = { K: true, Q: true, k: true, q: true };
             whiteAccList = []; blackAccList = [];
             prevWhiteWinPct = 52.8;
