@@ -18,7 +18,6 @@ import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -58,7 +57,7 @@ class OverlayService : Service() {
     private var screenDensity = 320
 
     // Native Stockfish 19 Process
-    private var sfProcess: Process? = null
+    private var sfProcess: java.lang.Process? = null
     private var sfWriter: BufferedWriter? = null
     private var sfReader: BufferedReader? = null
     private var isEngineBusy = false
@@ -620,7 +619,6 @@ class OverlayService : Service() {
                     if (empty > 0) { sb.append(empty); empty = 0 }
                     val lum = (Color.red(centerPx) * 0.299 + Color.green(centerPx) * 0.587 + Color.blue(centerPx) * 0.114)
                     val isWhitePiece = lum > 155.0
-                    // Map silhouette density to piece letter
                     val pieceChar = estimatePieceType(bmp, cx, cy, sqW, sqH, bgPx, isWhitePiece)
                     sb.append(pieceChar)
                 }
