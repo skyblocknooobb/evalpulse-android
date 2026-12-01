@@ -1,12 +1,4 @@
-android {
-    namespace = "com.skyblocknooobb.evalpulse"
-    compileSdk = 34
-
-    defaultConfig {
-        applicationId = "com.skyblocknooobb.evalpulse"
-        minSdk = 26
-        targetSdk = 34
-        versionCode = 3
-        versionName = "2.2.0"
-    }
+plugins {
+    id("com.android.application") version "8.2.0" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.20" apply false
 }
