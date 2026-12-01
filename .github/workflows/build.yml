@@ -23,6 +23,9 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4
 
+    - name: Generate Gradle Wrapper
+      run: gradle wrapper --gradle-version 8.5
+
     - name: Get Stockfish Binary
       run: |
         mkdir -p app/src/main/jniLibs/arm64-v8a
