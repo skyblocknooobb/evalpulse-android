@@ -1,4 +1,4 @@
-name: Build EvalPulse APK
+name: Build EvalPulse Release APK
 
 on:
   push:
@@ -25,16 +25,28 @@ jobs:
       with:
         gradle-version: '8.5'
 
+    - name: Decode Release Keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      run: |
+        echo "$KEYSTORE_BASE64" | base64 --decode > app/release.jks
+
     - name: Get Stockfish Binary
       run: |
         mkdir -p app/src/main/jniLibs/arm64-v8a
         curl -L -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv8.so || true
 
-    - name: Build APK
-      run: gradle assembleDebug
+    - name: Build Signed Release APK
+      env:
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      run: |
+        gradle assembleRelease
+        cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/EvalPulse-v2.3.apk
 
-    - name: Upload APK
+    - name: Upload Signed APK
       uses: actions/upload-artifact@v4
       with:
-        name: EvalPulse-v2.3
-        path: app/build/outputs/apk/debug/app-debug.apk
+        name: EvalPulse-v2.3-Signed
+        path: app/build/outputs/apk/release/EvalPulse-v2.3.apk
