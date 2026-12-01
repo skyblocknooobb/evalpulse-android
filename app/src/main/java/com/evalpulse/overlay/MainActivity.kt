@@ -1,7 +1,9 @@
 package com.evalpulse.overlay
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -27,9 +29,15 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Keep screen awake & match midnight slate status bar
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = Color.parseColor("#131A26")
+        window.navigationBarColor = Color.parseColor("#131A26")
+
         startNativeStockfish()
 
         webView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#131A26"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -67,7 +75,7 @@ class MainActivity : AppCompatActivity() {
             sfReader = BufferedReader(InputStreamReader(sfProcess!!.inputStream))
 
             sendUci("uci")
-            sendUci("setoption name Hash value 16")
+            sendUci("setoption name Hash value 32")
             sendUci("isready")
 
             Thread {
@@ -93,21 +101,29 @@ class MainActivity : AppCompatActivity() {
 
     inner class StockfishBridge {
         @JavascriptInterface
-        fun analyze(fen: String, elo: Int, depth: Int, style: String) {
+        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean) {
             sendUci("stop")
-            val multiPv = if (style != "best") 3 else 1
+            val multiPv = if (style != "best") 4 else 1
             sendUci("setoption name MultiPV value $multiPv")
 
-            if (elo >= 2600 || style != "best") {
+            val maxTime = when {
+                depth <= 10 -> 180
+                depth <= 18 -> 420
+                depth <= 24 -> 900
+                else -> 1800
+            }
+
+            // Stockfish 19 UCI_Elo supports 1320..3190; isMaxElo (3650) unlocks unlimited Skill Level 20
+            if (isMaxElo || elo >= 3200 || style != "best") {
                 sendUci("setoption name UCI_LimitStrength value false")
                 sendUci("setoption name Skill Level value 20")
                 sendUci("position fen $fen")
-                sendUci("go depth $depth movetime 350")
+                sendUci("go depth $depth movetime $maxTime")
             } else if (elo >= 1320) {
                 sendUci("setoption name UCI_LimitStrength value true")
                 sendUci("setoption name UCI_Elo value $elo")
                 sendUci("position fen $fen")
-                sendUci("go depth $depth movetime 350")
+                sendUci("go depth $depth movetime $maxTime")
             } else {
                 val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
                 val skill = (ratio * 3f).roundToInt()
@@ -128,134 +144,437 @@ class MainActivity : AppCompatActivity() {
     private fun injectEvalPulse(view: WebView?) {
         val js = """
         (function() {
-          if (window.__epInjected) return;
-          window.__epInjected = true;
+          if (window.__epV2Injected) return;
+          window.__epV2Injected = true;
 
-          const STORAGE_KEY = 'evalpulse_apk_settings';
-          let saved = {};
-          try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch {}
+          const STORE = 'evalpulse_v2_cfg';
+          let cfg = {};
+          try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
           let running = false;
-          let targetElo = saved.elo ?? 1500;
-          let targetDepth = saved.depth ?? 12;
-          let activeStyle = saved.style ?? 'best';
-          let showThreat = saved.showThreat ?? true;
+          let targetElo = cfg.elo ?? 1600;
+          let isMaxElo = cfg.isMaxElo ?? false;
+          let targetDepth = cfg.depth ?? 14;
+          let activeStyle = cfg.style ?? 'best';
+          let showThreat = cfg.showThreat ?? true;
+          let showEvalBar = cfg.showEvalBar ?? true;
+          let showBadges = cfg.showBadges ?? true;
+          let autoStart = cfg.autoStart ?? false;
+          let autoPlay = cfg.autoPlay ?? false;
+          let autoDelaySec = cfg.autoDelaySec ?? 1.2;
+          let humanVarPct = cfg.humanVarPct ?? 35;
+          let hapticOn = cfg.hapticOn ?? true;
+          let activeTab = 'analyze';
+
+          let playerColor = 'w';
+          let currentSide = 'w';
+          let lastPlacement = '';
+          let prevGrid = null;
+          let prevWhiteWinPct = 50.0;
+          let whiteAccList = [];
+          let blackAccList = [];
+          let lastBadgeInfo = null;
           let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
           let castlingState = { K: true, Q: true, k: true, q: true };
-          let enPassantSquare = '-';
-          let prevGrid = null;
-          let lastWhiteEvalCp = null;
           let pvCandidates = {};
-          let currentSideToMove = 'w';
-          let playerColor = 'w';
-          let lastPlacement = '';
-          let observer = null;
-          let debounce = null;
+          let searchReason = 'player'; // 'player' | 'eval_opp'
+          let boardObserver = null;
+          let debounceTimer = null;
+          let autoPlayTimer = null;
+          let autoBootInterval = null;
 
-          function saveSettings() {
+          function saveCfg() {
             try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                elo: targetElo, depth: targetDepth, style: activeStyle, showThreat
+              localStorage.setItem(STORE, JSON.stringify({
+                elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
+                showThreat, showEvalBar, showBadges, autoStart, autoPlay,
+                autoDelaySec, humanVarPct, hapticOn
               }));
             } catch {}
           }
 
-          const styleTag = document.createElement('style');
-          styleTag.textContent = `
-            .ep-panel { position: fixed; bottom: 10px; left: 10px; right: 10px; max-width: 400px; margin: 0 auto; background: #12131a; border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; font-family: sans-serif; z-index: 999999; box-shadow: 0 10px 28px rgba(0,0,0,0.75); color: #f3f4f6; overflow: hidden; }
-            .ep-panel.ep-hidden { display: none !important; }
-            .ep-fab { position: fixed; bottom: 14px; right: 14px; width: 46px; height: 46px; border-radius: 50%; background: #eab308; color: #12131a; border: none; font-size: 20px; font-weight: 800; display: none; align-items: center; justify-content: center; z-index: 999999; box-shadow: 0 4px 14px rgba(0,0,0,0.6); }
-            .ep-fab.visible { display: flex; }
-            .ep-hdr { background: #1b1d28; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
-            .ep-logo { font-size: 13px; font-weight: 800; } .ep-logo span { color: #eab308; }
-            .ep-btn-sm { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #9ca3af; border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 700; }
-            .ep-btn-sm.on { color: #f87171; border-color: #f87171; }
-            .ep-body { padding: 10px; }
-            .ep-toggle { width: 100%; height: 38px; border: none; border-radius: 9px; font-size: 13px; font-weight: 800; background: #eab308; color: #12131a; margin-bottom: 8px; }
-            .ep-toggle.stop { background: #dc2626; color: #fff; }
-            .ep-styles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
-            .ep-sbtn { padding: 5px 2px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); background: #1b1d28; color: #9ca3af; font-size: 10px; font-weight: 700; }
-            .ep-sbtn.sel { border-color: #eab308; color: #eab308; background: rgba(234,179,8,0.16); }
-            .ep-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-            .ep-box { background: #1b1d28; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #9ca3af; font-weight: 700; }
-            .ep-num { width: 58px; background: #0d0e14; border: 1px solid rgba(255,255,255,0.2); border-radius: 5px; color: #eab308; font-family: monospace; font-size: 12px; font-weight: 700; text-align: right; padding: 3px 5px; }
-            .ep-out { background: #1b1d28; border: 1px solid rgba(255,255,255,0.12); border-radius: 9px; padding: 8px 10px; }
-            .ep-move { font-family: monospace; font-size: 16px; font-weight: 800; color: #eab308; }
-            .ep-eval { font-family: monospace; font-size: 12px; background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 5px; }
-            .ep-reason { font-size: 11px; margin-top: 4px; color: #e5e7eb; }
-            .ep-threat { font-size: 10px; margin-top: 3px; color: #f87171; }
-            .ep-ftr { font-size: 9px; color: #9ca3af; text-align: center; padding: 5px; background: rgba(0,0,0,0.25); }
-            #ep-arrow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 102; }
+          const css = document.createElement('style');
+          css.textContent = `
+            :root {
+              --ep-bg: rgba(19, 26, 38, 0.96);
+              --ep-card: #1c2536;
+              --ep-border: rgba(103, 232, 249, 0.16);
+              --ep-cyan: #22d3ee;
+              --ep-mint: #10b981;
+              --ep-grad: linear-gradient(135deg, #22d3ee 0%, #10b981 100%);
+              --ep-text: #f1f5f9;
+              --ep-muted: #94a3b8;
+            }
+            .ep-wrap {
+              position: fixed; bottom: 10px; left: 10px; right: 10px; max-width: 390px; margin: 0 auto;
+              background: var(--ep-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+              border: 1px solid var(--ep-border); border-radius: 16px;
+              font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+              color: var(--ep-text); z-index: 999999; box-shadow: 0 14px 34px rgba(0,0,0,0.75);
+              overflow: hidden; user-select: none; -webkit-user-select: none;
+            }
+            .ep-wrap.hidden { display: none !important; }
+            .ep-pill {
+              position: fixed; bottom: 14px; right: 14px; height: 42px; padding: 0 14px;
+              border-radius: 21px; background: #131a26; border: 1.5px solid #22d3ee;
+              color: #67e8f9; font-size: 12px; font-weight: 700; display: none;
+              align-items: center; gap: 6px; z-index: 999999; box-shadow: 0 6px 20px rgba(0,0,0,0.65);
+            }
+            .ep-pill.vis { display: flex; }
+            .ep-top {
+              display: flex; align-items: center; justify-content: space-between;
+              padding: 8px 12px; background: rgba(13, 18, 28, 0.65);
+              border-bottom: 1px solid var(--ep-border); touch-action: none;
+            }
+            .ep-brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
+            .ep-brand span { background: var(--ep-grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+            .ep-tabs { display: flex; gap: 4px; background: #131a26; padding: 3px; border-radius: 8px; }
+            .ep-tab {
+              border: none; background: transparent; color: var(--ep-muted);
+              font-size: 10px; font-weight: 700; padding: 4px 8px; border-radius: 6px;
+            }
+            .ep-tab.act { background: var(--ep-card); color: var(--ep-cyan); }
+            .ep-min-btn {
+              border: 1px solid var(--ep-border); background: var(--ep-card); color: var(--ep-muted);
+              border-radius: 7px; width: 26px; height: 26px; font-size: 11px; font-weight: 700;
+            }
+            .ep-pane { padding: 10px 12px; display: none; }
+            .ep-pane.act { display: block; }
+            .ep-cta {
+              width: 100%; height: 36px; border: none; border-radius: 10px;
+              background: var(--ep-grad); color: #0b111a; font-size: 12.5px; font-weight: 800;
+              letter-spacing: 0.2px; margin-bottom: 8px;
+            }
+            .ep-cta.stop { background: linear-gradient(135deg, #f43f5e, #e11d48); color: #fff; }
+            .ep-row2 { display: grid; grid-template-columns: 1.35fr 0.85fr 0.8fr; gap: 6px; margin-bottom: 8px; }
+            .ep-field {
+              background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 9px;
+              padding: 5px 8px; display: flex; flex-direction: column; justify-content: center;
+            }
+            .ep-lbl { font-size: 9px; font-weight: 700; color: var(--ep-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 2px; }
+            .ep-sel, .ep-inp {
+              width: 100%; background: transparent; border: none; color: var(--ep-text);
+              font-size: 12px; font-weight: 700; outline: none; padding: 0;
+            }
+            .ep-sel option { background: #131a26; color: #f1f5f9; }
+            .ep-inp { font-family: monospace; color: var(--ep-cyan); }
+            .ep-card-out {
+              background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 10px; padding: 8px 10px;
+            }
+            .ep-out-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+            .ep-mv { font-family: monospace; font-size: 15px; font-weight: 800; color: var(--ep-cyan); }
+            .ep-acc-pills { display: flex; gap: 5px; font-size: 10px; font-weight: 700; }
+            .ep-acc { background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 5px; color: var(--ep-muted); }
+            .ep-acc b { color: var(--ep-mint); }
+            .ep-ev { font-family: monospace; font-size: 11px; font-weight: 800; background: rgba(34,211,238,0.14); color: var(--ep-cyan); padding: 2px 6px; border-radius: 5px; }
+            .ep-rs { font-size: 11px; color: #cbd5e1; line-height: 1.3; }
+            .ep-th { font-size: 10px; color: #fb7185; margin-top: 3px; }
+            .ep-chk-row {
+              display: flex; align-items: center; justify-content: space-between;
+              background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 9px;
+              padding: 7px 10px; margin-bottom: 6px; font-size: 11.5px; font-weight: 600;
+            }
+            .ep-chk-row input[type="checkbox"] { accent-color: #22d3ee; width: 16px; height: 16px; }
+            .ep-ftr {
+              font-size: 9px; color: var(--ep-muted); text-align: center; padding: 5px 8px;
+              border-top: 1px solid rgba(255,255,255,0.06); background: rgba(10,14,22,0.5);
+            }
+            /* Vertical Eval Bar docked left of board */
+            #ep-evalbar {
+              position: absolute; top: 0; bottom: 0; left: -14px; width: 10px;
+              background: #1e293b; border-radius: 4px; overflow: hidden;
+              border: 1px solid rgba(255,255,255,0.18); z-index: 105; pointer-events: none;
+            }
+            #ep-evalfill {
+              position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
+              background: linear-gradient(180deg, #e2e8f0, #f8fafc); transition: height 0.35s ease;
+            }
+            /* Chess.com-style Move Classification Badge */
+            .ep-rev-badge {
+              position: absolute; width: 22px; height: 22px; border-radius: 50%;
+              font-family: sans-serif; font-size: 11px; font-weight: 900;
+              display: flex; align-items: center; justify-content: center;
+              color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.65);
+              border: 1.5px solid rgba(255,255,255,0.85); pointer-events: none; z-index: 106;
+              transform: translate(25%, -25%);
+            }
+            #ep-arrow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 103; }
           `;
-          document.head.appendChild(styleTag);
+          document.head.appendChild(css);
 
-          const panel = document.createElement('div');
-          panel.className = 'ep-panel';
-          panel.innerHTML = `
-            <div class="ep-hdr">
-              <div class="ep-logo">⚡ Eval<span>Pulse</span> <small style="color:#4ade80">ARM64</small></div>
-              <div style="display:flex;gap:5px;align-items:center;">
-                <button class="ep-btn-sm ${'$'}{showThreat ? 'on' : ''}" id="ep-th-btn">Threat</button>
-                <button class="ep-btn-sm" id="ep-hide-btn">✕</button>
+          const wrap = document.createElement('div');
+          wrap.className = 'ep-wrap';
+          wrap.innerHTML = `
+            <div class="ep-top" id="ep-drag-hdr">
+              <div class="ep-brand">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                Eval<span>Pulse</span>
               </div>
+              <div class="ep-tabs">
+                <button class="ep-tab act" data-t="analyze">Analyze</button>
+                <button class="ep-tab" data-t="auto">Auto</button>
+                <button class="ep-tab" data-t="config">Config</button>
+              </div>
+              <button class="ep-min-btn" id="ep-min">✕</button>
             </div>
-            <div class="ep-body">
-              <button class="ep-toggle" id="ep-tog-btn">▶ Start EvalPulse</button>
-              <div class="ep-styles" id="ep-st-bar">
-                ${'$'}{['best','human','tal','positional','trickster'].map(s => `<button class="ep-sbtn ${'$'}{activeStyle===s?'sel':''}" data-s="${'$'}{s}">${'$'}{s==='positional'?'Posit.':s==='trickster'?'Tricky':s[0].toUpperCase()+s.slice(1)}</button>`).join('')}
-              </div>
-              <div class="ep-inputs">
-                <div class="ep-box"><span>ELO</span><input type="number" class="ep-num" id="ep-elo" min="800" max="2600" value="${'$'}{targetElo}"></div>
-                <div class="ep-box"><span>DEPTH</span><input type="number" class="ep-num" id="ep-dep" min="1" max="22" value="${'$'}{targetDepth}"></div>
-              </div>
-              <div class="ep-out">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <span class="ep-move" id="ep-mv">Ready</span>
-                  <span class="ep-eval" id="ep-ev">0.0</span>
+
+            <!-- TAB 1: ANALYZE -->
+            <div class="ep-pane act" id="pane-analyze">
+              <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
+              <div class="ep-row2">
+                <div class="ep-field">
+                  <span class="ep-lbl">Personality</span>
+                  <select class="ep-sel" id="ep-style">
+                    <option value="best" ${'$'}{activeStyle==='best'?'selected':''}>Engine Best</option>
+                    <option value="human" ${'$'}{activeStyle==='human'?'selected':''}>Human Realistic</option>
+                    <option value="tal" ${'$'}{activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
+                    <option value="magnus" ${'$'}{activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
+                    <option value="fischer" ${'$'}{activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
+                    <option value="karpov" ${'$'}{activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
+                    <option value="trickster" ${'$'}{activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
+                    <option value="bullet" ${'$'}{activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
+                  </select>
                 </div>
-                <div class="ep-reason" id="ep-rs">Open a game and tap Start EvalPulse.</div>
-                <div class="ep-threat" id="ep-th"></div>
+                <div class="ep-field">
+                  <span class="ep-lbl">Elo (3200=Max)</span>
+                  <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${'$'}{isMaxElo ? 3200 : targetElo}">
+                </div>
+                <div class="ep-field">
+                  <span class="ep-lbl">Depth (1-30)</span>
+                  <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${'$'}{targetDepth}">
+                </div>
+              </div>
+              <div class="ep-card-out">
+                <div class="ep-out-top">
+                  <span class="ep-mv" id="ep-mv">Ready</span>
+                  <div class="ep-acc-pills">
+                    <span class="ep-acc">You <b id="ep-acc-you">—</b></span>
+                    <span class="ep-acc">Opp <b id="ep-acc-opp">—</b></span>
+                    <span class="ep-ev" id="ep-ev">0.0</span>
+                  </div>
+                </div>
+                <div class="ep-rs" id="ep-rs">Open a game on Chess.com and tap Start.</div>
+                <div class="ep-th" id="ep-th"></div>
               </div>
             </div>
-            <div class="ep-ftr">Original by SaverinOnRails &amp; ferdianhafid · Modified by Gemini (Hydrogen) &amp; Desroy</div>
+
+            <!-- TAB 2: AUTOPLAY -->
+            <div class="ep-pane" id="pane-auto">
+              <div class="ep-chk-row">
+                <span>Enable Autoplay Moves</span>
+                <input type="checkbox" id="ep-autoplay" ${'$'}{autoPlay?'checked':''}>
+              </div>
+              <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
+                <div class="ep-field">
+                  <span class="ep-lbl">Base Delay (sec)</span>
+                  <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${'$'}{autoDelaySec}">
+                </div>
+                <div class="ep-field">
+                  <span class="ep-lbl">Human Pacing Var %</span>
+                  <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${'$'}{humanVarPct}">
+                </div>
+              </div>
+              <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
+                Human Pacing plays recaptures faster and pauses longer on complex tactical positions with natural timing variance.
+              </div>
+            </div>
+
+            <!-- TAB 3: CONFIG -->
+            <div class="ep-pane" id="pane-config">
+              <div class="ep-chk-row">
+                <span>Auto-Start on Board Detected</span>
+                <input type="checkbox" id="ep-autostart" ${'$'}{autoStart?'checked':''}>
+              </div>
+              <div class="ep-chk-row">
+                <span>Vertical Evaluation Bar</span>
+                <input type="checkbox" id="ep-showbar" ${'$'}{showEvalBar?'checked':''}>
+              </div>
+              <div class="ep-chk-row">
+                <span>Move Review Badges (!! / ??)</span>
+                <input type="checkbox" id="ep-showbdg" ${'$'}{showBadges?'checked':''}>
+              </div>
+              <div class="ep-chk-row">
+                <span>Opponent Threat Arrow</span>
+                <input type="checkbox" id="ep-showthr" ${'$'}{showThreat?'checked':''}>
+              </div>
+              <div class="ep-chk-row">
+                <span>Subtle Haptic Pulse on Move</span>
+                <input type="checkbox" id="ep-haptic" ${'$'}{hapticOn?'checked':''}>
+              </div>
+            </div>
+
+            <div class="ep-ftr">Original by SaverinOnRails &amp; ferdianhafid · Modified by Gemini &amp; Skyblocknooobb</div>
           `;
-          document.body.appendChild(panel);
+          document.body.appendChild(wrap);
 
-          const fab = document.createElement('button');
-          fab.className = 'ep-fab';
-          fab.textContent = '⚡';
-          document.body.appendChild(fab);
+          const pill = document.createElement('button');
+          pill.className = 'ep-pill';
+          pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round"/></svg><span id="ep-pill-txt">EvalPulse</span>`;
+          document.body.appendChild(pill);
 
-          document.getElementById('ep-hide-btn').onclick = () => { panel.classList.add('ep-hidden'); fab.classList.add('visible'); };
-          fab.onclick = () => { panel.classList.remove('ep-hidden'); fab.classList.remove('visible'); };
+          // Tab switching
+          wrap.querySelectorAll('.ep-tab').forEach(btn => {
+            btn.onclick = () => {
+              wrap.querySelectorAll('.ep-tab').forEach(b => b.classList.remove('act'));
+              wrap.querySelectorAll('.ep-pane').forEach(p => p.classList.remove('act'));
+              btn.classList.add('act');
+              document.getElementById('pane-' + btn.dataset.t).classList.add('act');
+            };
+          });
 
-          document.getElementById('ep-th-btn').onclick = (e) => {
-            showThreat = !showThreat;
-            e.target.classList.toggle('on', showThreat);
-            saveSettings();
-            if (activeArrows.primary) drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
+          document.getElementById('ep-min').onclick = () => { wrap.classList.add('hidden'); pill.classList.add('vis'); };
+          pill.onclick = () => { wrap.classList.remove('hidden'); pill.classList.remove('vis'); };
+
+          // Draggable HUD
+          let drag = null;
+          const hdr = document.getElementById('ep-drag-hdr');
+          hdr.addEventListener('pointerdown', e => {
+            if (e.target.closest('button')) return;
+            const r = wrap.getBoundingClientRect();
+            drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+            wrap.style.left = r.left + 'px'; wrap.style.top = r.top + 'px';
+            wrap.style.right = 'auto'; wrap.style.bottom = 'auto';
+          });
+          hdr.addEventListener('pointermove', e => {
+            if (!drag) return;
+            wrap.style.left = Math.max(4, Math.min(window.innerWidth - wrap.offsetWidth - 4, drag.l + (e.clientX - drag.x))) + 'px';
+            wrap.style.top = Math.max(4, Math.min(window.innerHeight - wrap.offsetHeight - 4, drag.t + (e.clientY - drag.y))) + 'px';
+          });
+          hdr.addEventListener('pointerup', () => { drag = null; });
+
+          // Controls listeners
+          document.getElementById('ep-style').onchange = e => { activeStyle = e.target.value; saveCfg(); };
+          document.getElementById('ep-elo').onchange = e => {
+            let v = parseInt(e.target.value, 10) || 1600;
+            if (v >= 3200) { isMaxElo = true; targetElo = 3650; e.target.value = 3200; }
+            else { isMaxElo = false; targetElo = Math.max(800, Math.min(3190, v)); e.target.value = targetElo; }
+            saveCfg();
           };
-
-          document.getElementById('ep-st-bar').onclick = (e) => {
-            const b = e.target.closest('.ep-sbtn');
-            if (!b) return;
-            activeStyle = b.dataset.s;
-            document.querySelectorAll('.ep-sbtn').forEach(x => x.classList.remove('sel'));
-            b.classList.add('sel');
-            saveSettings();
+          document.getElementById('ep-dep').onchange = e => {
+            targetDepth = Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 14));
+            e.target.value = targetDepth; saveCfg();
           };
+          document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
+          document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
+          document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
+          document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
+          document.getElementById('ep-showbar').onchange = e => { showEvalBar = e.target.checked; saveCfg(); updateEvalBar(50, false); };
+          document.getElementById('ep-showbdg').onchange = e => { showBadges = e.target.checked; saveCfg(); if (!showBadges) document.querySelectorAll('.ep-rev-badge').forEach(x=>x.remove()); };
+          document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
+          document.getElementById('ep-haptic').onchange = e => { hapticOn = e.target.checked; saveCfg(); };
 
-          document.getElementById('ep-elo').onchange = (e) => {
-            targetElo = Math.max(800, Math.min(2600, parseInt(e.target.value, 10) || 1500));
-            e.target.value = targetElo;
-            saveSettings();
-          };
+          function cpToWinPct(whiteCp) {
+            return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * whiteCp)) - 1);
+          }
 
-          document.getElementById('ep-dep').onchange = (e) => {
-            targetDepth = Math.max(1, Math.min(22, parseInt(e.target.value, 10) || 12));
-            e.target.value = targetDepth;
-            saveSettings();
-          };
+          function updateEvalBar(whiteWinPct, flipped) {
+            const board = document.querySelector('wc-chess-board');
+            let bar = document.getElementById('ep-evalbar');
+            if (!board || !showEvalBar) { bar?.remove(); return; }
+            if (!bar) {
+              bar = document.createElement('div');
+              bar.id = 'ep-evalbar';
+              bar.innerHTML = '<div id="ep-evalfill"></div>';
+              board.style.overflow = 'visible';
+              board.appendChild(bar);
+            }
+            const fill = document.getElementById('ep-evalfill');
+            const pct = Math.max(4, Math.min(96, flipped ? (100 - whiteWinPct) : whiteWinPct));
+            fill.style.height = pct + '%';
+          }
+
+          function showMoveReviewBadge(destSq, winLoss, isSacrifice, flipped) {
+            document.querySelectorAll('.ep-rev-badge').forEach(x => x.remove());
+            if (!showBadges || !destSq || destSq.length < 2) return;
+            const board = document.querySelector('wc-chess-board');
+            if (!board) return;
+
+            let label = '★', bg = '#10b981';
+            if (isSacrifice && winLoss <= 3.5) { label = '!!'; bg = '#06b6d4'; }
+            else if (winLoss <= 1.2) { label = '!'; bg = '#38bdf8'; }
+            else if (winLoss <= 3.0) { label = '★'; bg = '#10b981'; }
+            else if (winLoss <= 7.5) { label = '?!'; bg = '#eab308'; }
+            else if (winLoss <= 15.0) { label = '?'; bg = '#f97316'; }
+            else { label = '??'; bg = '#ef4444'; }
+
+            const m = { a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8 };
+            let fx = m[destSq[0]], fy = parseInt(destSq[1], 10);
+            if (!fx || !fy) return;
+            if (flipped) { fx = 9 - fx; fy = 9 - fy; }
+
+            const bdg = document.createElement('div');
+            bdg.className = 'ep-rev-badge';
+            bdg.style.background = bg;
+            bdg.style.left = ((fx - 0.25) * 12.5) + '%';
+            bdg.style.top = ((8 - fy) * 12.5) + '%';
+            bdg.textContent = label;
+            board.appendChild(bdg);
+          }
+
+          function updateAccuracyUI() {
+            const avg = arr => arr.length ? (arr.reduce((a,b)=>a+b,0)/arr.length).toFixed(1) + '%' : '—';
+            const youArr = playerColor === 'w' ? whiteAccList : blackAccList;
+            const oppArr = playerColor === 'w' ? blackAccList : whiteAccList;
+            document.getElementById('ep-acc-you').textContent = avg(youArr);
+            document.getElementById('ep-acc-opp').textContent = avg(oppArr);
+          }
+
+          function recordMoveAccuracy(moverSide, newWhiteWinPct, destSq, isSac) {
+            const winBefore = moverSide === 'w' ? prevWhiteWinPct : (100 - prevWhiteWinPct);
+            const winAfter = moverSide === 'w' ? newWhiteWinPct : (100 - newWhiteWinPct);
+            const winLoss = Math.max(0, winBefore - winAfter);
+            const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669));
+            if (moverSide === 'w') whiteAccList.push(acc); else blackAccList.push(acc);
+            updateAccuracyUI();
+            showMoveReviewBadge(destSq, winLoss, isSac, playerColor === 'b');
+            prevWhiteWinPct = newWhiteWinPct;
+          }
+
+          function executeAutoPlayMove(uci) {
+            clearTimeout(autoPlayTimer);
+            if (!autoPlay || !running || !uci || uci.length < 4) return;
+            const board = document.querySelector('wc-chess-board');
+            if (!board) return;
+
+            // Realistic human pacing: base delay +/- humanVarPct jitter
+            const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
+            const waitMs = Math.max(220, Math.round(autoDelaySec * 1000 * jitter));
+
+            autoPlayTimer = setTimeout(() => {
+              if (!running || !autoPlay) return;
+              const rect = board.getBoundingClientRect();
+              const flipped = board.classList.contains('flipped');
+              const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
+              let fx = m[uci[0]], fy = parseInt(uci[1], 10) - 1;
+              let tx = m[uci[2]], ty = parseInt(uci[3], 10) - 1;
+              if (flipped) { fx = 7 - fx; fy = 7 - fy; tx = 7 - tx; ty = 7 - ty; }
+
+              const sqW = rect.width / 8, sqH = rect.height / 8;
+              const x1 = rect.left + (fx + 0.5) * sqW, y1 = rect.top + (7 - fy + 0.5) * sqH;
+              const x2 = rect.left + (tx + 0.5) * sqW, y2 = rect.top + (7 - ty + 0.5) * sqH;
+
+              const fire = (type, x, y) => {
+                const el = document.elementFromPoint(x, y) || board;
+                el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1 }));
+                el.dispatchEvent(new MouseEvent(type.replace('pointer', 'mouse'), { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+              };
+
+              fire('pointerdown', x1, y1);
+              fire('pointerup', x1, y1);
+              setTimeout(() => {
+                fire('pointerdown', x2, y2);
+                fire('pointerup', x2, y2);
+                if (uci.length === 5) {
+                  setTimeout(() => {
+                    const promo = document.querySelector(`.promotion-piece.${'$'}{playerColor}${'$'}{uci[4]}`);
+                    promo?.click();
+                  }, 140);
+                }
+              }, 70);
+            }, waitMs);
+          }
 
           function getBoardGrid() {
             const board = document.querySelector('wc-chess-board');
@@ -294,20 +613,29 @@ class MainActivity : AppCompatActivity() {
             }).join('/');
           }
 
-          function detectTurn(grid, fallback) {
+          function detectLastMoveAndTurn(grid, fallback) {
             const board = document.querySelector('wc-chess-board');
-            if (!board) return fallback;
-            for (const hl of board.querySelectorAll('.highlight')) {
-              const sc = Array.from(hl.classList).find(c => c.startsWith('square-'));
-              if (!sc) continue;
-              const sq = sc.slice(7);
-              const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
-              const r = parseInt(sq[1], 10) - 1;
-              const pc = grid?.[7 - r]?.[f];
-              if (pc) return (pc === pc.toUpperCase() ? 'b' : 'w');
+            let destSq = null;
+            if (board) {
+              for (const hl of board.querySelectorAll('.highlight')) {
+                const sc = Array.from(hl.classList).find(c => c.startsWith('square-'));
+                if (!sc) continue;
+                const sq = sc.slice(7);
+                const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
+                const r = parseInt(sq[1], 10) - 1;
+                const pc = grid?.[7 - r]?.[f];
+                if (pc) {
+                  const files = 'abcdefgh';
+                  destSq = files[f] + (r + 1);
+                  const movedSide = pc === pc.toUpperCase() ? 'w' : 'b';
+                  return { turn: movedSide === 'w' ? 'b' : 'w', movedSide, destSq };
+                }
+              }
             }
-            if (gridToPlacement(grid) === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') return 'w';
-            return fallback;
+            if (gridToPlacement(grid) === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') {
+              return { turn: 'w', movedSide: null, destSq: null };
+            }
+            return { turn: fallback, movedSide: fallback === 'w' ? 'b' : 'w', destSq: null };
           }
 
           function buildFen(grid, side) {
@@ -325,6 +653,58 @@ class MainActivity : AppCompatActivity() {
             return `${'$'}{gridToPlacement(grid)} ${'$'}{side} ${'$'}{c || '-'} - 0 1`;
           }
 
+          function pickPersonalityMove(list, grid) {
+            const top = list[0];
+            if (activeStyle === 'best' || list.length === 1) return { cand: top, note: 'Engine Top Line' };
+
+            const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
+            let best = { cand: top, score: -9999, note: '' };
+
+            for (let i = 0; i < list.length; i++) {
+              const c = list[i];
+              const drop = top.cp - c.cp;
+              const ff = m[c.move[0]], fr = 8 - parseInt(c.move[1], 10);
+              const tf = m[c.move[2]], tr = 8 - parseInt(c.move[3], 10);
+              const pc = (grid?.[fr]?.[ff] || 'p').toLowerCase();
+              const isCap = Boolean(grid?.[tr]?.[tf]);
+              const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
+              const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
+              let bonus = 0, note = '';
+
+              if (activeStyle === 'tal') {
+                if (drop > 125) continue;
+                if (isCap) bonus += 50; if (isFwd) bonus += 35; if (isCenter) bonus += 25;
+                note = 'Tal: Sharp initiative';
+              } else if (activeStyle === 'magnus') {
+                if (drop > 65) continue;
+                if (pc === 'k' || pc === 'r' || isCenter) bonus += 35;
+                note = 'Magnus: Endgame & squeeze';
+              } else if (activeStyle === 'fischer') {
+                if (drop > 55) continue;
+                if (isCenter) bonus += 40; if (pc === 'b' || pc === 'n') bonus += 25;
+                note = 'Fischer: Classical central play';
+              } else if (activeStyle === 'karpov') {
+                if (drop > 65) continue;
+                if (!isCap && isCenter) bonus += 45;
+                note = 'Karpov: Prophylactic restriction';
+              } else if (activeStyle === 'trickster') {
+                if (drop > 115) continue;
+                if (pc === 'n' || pc === 'q') bonus += 45;
+                note = 'Trickster: Tactical complications';
+              } else if (activeStyle === 'bullet') {
+                if (drop > 95) continue;
+                if (isCap || isFwd) bonus += 40;
+                note = 'Bullet: Practical tempo move';
+              } else {
+                if (drop > 85) continue;
+                if (pc === 'n' || pc === 'b' || isCenter) bonus += 30;
+                note = 'Human: Natural development';
+              }
+              if (c.cp + bonus > best.score) best = { cand: c, score: c.cp + bonus, note };
+            }
+            return { cand: best.cand, note: best.note || 'Engine Top Line' };
+          }
+
           function drawArrows(primary, engineTop, threat, flipped) {
             document.getElementById('ep-arrow-svg')?.remove();
             activeArrows = { primary, engineTop, threat, flipped };
@@ -336,9 +716,9 @@ class MainActivity : AppCompatActivity() {
             svg.id = 'ep-arrow-svg';
             svg.setAttribute('viewBox', '0 0 800 800');
             svg.innerHTML = `<defs>
-              <marker id="ep-g" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#eab308"/></marker>
-              <marker id="ep-b" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#38bdf8"/></marker>
-              <marker id="ep-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#f87171"/></marker>
+              <marker id="ep-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#22d3ee"/></marker>
+              <marker id="ep-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#10b981"/></marker>
+              <marker id="ep-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#fb7185"/></marker>
             </defs>`;
 
             function addLine(uci, color, mid, w, dash) {
@@ -360,9 +740,9 @@ class MainActivity : AppCompatActivity() {
               svg.appendChild(l);
             }
 
-            if (engineTop && engineTop !== primary) addLine(engineTop, '#38bdf8', 'ep-b', '11', false);
-            if (showThreat && threat) addLine(threat, '#f87171', 'ep-r', '10', true);
-            addLine(primary, '#eab308', 'ep-g', '16', false);
+            if (engineTop && engineTop !== primary) addLine(engineTop, '#10b981', 'ep-m', '11', false);
+            if (showThreat && threat) addLine(threat, '#fb7185', 'ep-r', '10', true);
+            addLine(primary, '#22d3ee', 'ep-c', '16', false);
             board.appendChild(svg);
           }
 
@@ -383,73 +763,117 @@ class MainActivity : AppCompatActivity() {
               pvCandidates = {};
               if (!list.length) return;
               const top = list[0];
-              let chosen = top;
-              if (activeStyle === 'tal') chosen = list.find((c, i) => i > 0 && (top.cp - c.cp) <= 120) || top;
-              else if (activeStyle === 'positional') chosen = list.find(c => (top.cp - c.cp) <= 75) || top;
-              else if (activeStyle === 'trickster') chosen = [...list].reverse().find(c => (top.cp - c.cp) <= 110) || top;
+              const whiteCp = currentSide === 'b' ? -top.cp : top.cp;
+              const newWhiteWin = cpToWinPct(whiteCp);
 
-              const whiteCp = currentSideToMove === 'b' ? -top.cp : top.cp;
-              document.getElementById('ep-mv').textContent = `${'$'}{chosen.move.slice(0,2)} → ${'$'}{chosen.move.slice(2,4)}`;
-              document.getElementById('ep-ev').textContent = top.mate !== null ? `M${'$'}{Math.abs(top.mate)}` : (whiteCp > 0 ? `+${'$'}{(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
-              document.getElementById('ep-rs').textContent = `Style [${'$'}{activeStyle.toUpperCase()}]: ${'$'}{chosen.move}`;
-              document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `⚠️ Threat: ${'$'}{chosen.reply.slice(0,2)} → ${'$'}{chosen.reply.slice(2,4)}` : '';
-              drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
-            }
-          };
+              updateEvalBar(newWhiteWin, playerColor === 'b');
 
-          document.getElementById('ep-tog-btn').onclick = (e) => {
-            const board = document.querySelector('wc-chess-board');
-            if (!board) { alert('Open a game board on chess.com first!'); return; }
-            running = !running;
-            if (running) {
-              e.target.textContent = '■ Stop EvalPulse';
-              e.target.classList.add('stop');
-              playerColor = board.classList.contains('flipped') ? 'b' : 'w';
-              castlingState = { K: true, Q: true, k: true, q: true };
-              const g = getBoardGrid();
-              if (g) {
-                lastPlacement = gridToPlacement(g);
-                currentSideToMove = detectTurn(g, playerColor);
-                if (currentSideToMove === playerColor) {
-                  pvCandidates = {};
-                  NativeStockfish.analyze(buildFen(g, currentSideToMove), targetElo, targetDepth, activeStyle);
-                } else {
-                  document.getElementById('ep-mv').textContent = 'Opponent turn';
-                }
+              if (lastBadgeInfo && lastBadgeInfo.destSq) {
+                recordMoveAccuracy(lastBadgeInfo.movedSide, newWhiteWin, lastBadgeInfo.destSq, false);
+                lastBadgeInfo = null;
               }
-              observer = new MutationObserver(() => {
-                if (activeArrows.primary && !document.getElementById('ep-arrow-svg')) {
-                  drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
-                }
-                clearTimeout(debounce);
-                debounce = setTimeout(() => {
-                  const ng = getBoardGrid();
-                  if (!ng) return;
-                  const np = gridToPlacement(ng);
-                  if (np === lastPlacement) return;
-                  lastPlacement = np;
-                  currentSideToMove = detectTurn(ng, currentSideToMove === 'w' ? 'b' : 'w');
-                  document.getElementById('ep-arrow-svg')?.remove();
-                  activeArrows.primary = null;
-                  if (currentSideToMove === playerColor) {
-                    pvCandidates = {};
-                    NativeStockfish.analyze(buildFen(ng, currentSideToMove), targetElo, targetDepth, activeStyle);
-                  } else {
-                    document.getElementById('ep-mv').textContent = 'Opponent turn';
-                  }
-                }, 180);
-              });
-              observer.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-            } else {
-              e.target.textContent = '▶ Start EvalPulse';
-              e.target.classList.remove('stop');
-              observer?.disconnect();
-              NativeStockfish.stop();
-              document.getElementById('ep-arrow-svg')?.remove();
-              activeArrows.primary = null;
-              document.getElementById('ep-mv').textContent = 'Stopped';
+
+              const evStr = top.mate !== null ? `M${'$'}{Math.abs(top.mate)}` : (whiteCp > 0 ? `+${'$'}{(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
+              document.getElementById('ep-ev').textContent = evStr;
+
+              if (currentSide === playerColor) {
+                const g = getBoardGrid();
+                const picked = pickPersonalityMove(list, g);
+                const chosen = picked.cand;
+                const mvText = `${'$'}{chosen.move.slice(0,2)} → ${'$'}{chosen.move.slice(2,4)}`;
+                document.getElementById('ep-mv').textContent = mvText;
+                document.getElementById('ep-pill-txt').textContent = `${'$'}{mvText} (${'$'}{evStr})`;
+                document.getElementById('ep-rs').textContent = `${'$'}{picked.note} · ${'$'}{chosen.move}`;
+                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${'$'}{chosen.reply.slice(0,2)} → ${'$'}{chosen.reply.slice(2,4)}` : '';
+                drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
+                if (hapticOn && navigator.vibrate) navigator.vibrate(25);
+                executeAutoPlayMove(chosen.move);
+              } else {
+                document.getElementById('ep-mv').textContent = 'Opponent turn';
+                document.getElementById('ep-pill-txt').textContent = `Opp (${'$'}{evStr})`;
+                document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
+                document.getElementById('ep-th').textContent = '';
+              }
             }
           };
+
+          function startEngineSession() {
+            const board = document.querySelector('wc-chess-board');
+            if (!board) return false;
+            running = true;
+            const btn = document.getElementById('ep-start');
+            btn.textContent = '■ Stop Analysis';
+            btn.classList.add('stop');
+
+            playerColor = board.classList.contains('flipped') ? 'b' : 'w';
+            castlingState = { K: true, Q: true, k: true, q: true };
+            whiteAccList = []; blackAccList = [];
+            prevWhiteWinPct = 50.0;
+            updateAccuracyUI();
+
+            const g = getBoardGrid();
+            if (g) {
+              lastPlacement = gridToPlacement(g);
+              const info = detectLastMoveAndTurn(g, playerColor);
+              currentSide = info.turn;
+              pvCandidates = {};
+              NativeStockfish.analyze(buildFen(g, currentSide), targetElo, targetDepth, activeStyle, isMaxElo);
+            }
+
+            boardObserver?.disconnect();
+            boardObserver = new MutationObserver(() => {
+              if (activeArrows.primary && !document.getElementById('ep-arrow-svg')) {
+                drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
+              }
+              clearTimeout(debounceTimer);
+              debounceTimer = setTimeout(() => {
+                const ng = getBoardGrid();
+                if (!ng) return;
+                const np = gridToPlacement(ng);
+                if (np === lastPlacement) return;
+                lastPlacement = np;
+
+                const info = detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
+                currentSide = info.turn;
+                lastBadgeInfo = { movedSide: info.movedSide, destSq: info.destSq };
+
+                document.getElementById('ep-arrow-svg')?.remove();
+                activeArrows.primary = null;
+                pvCandidates = {};
+                NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo);
+              }, 170);
+            });
+            boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+            return true;
+          }
+
+          function stopEngineSession() {
+            running = false;
+            clearTimeout(autoPlayTimer);
+            boardObserver?.disconnect();
+            NativeStockfish.stop();
+            document.getElementById('ep-arrow-svg')?.remove();
+            document.getElementById('ep-evalbar')?.remove();
+            document.querySelectorAll('.ep-rev-badge').forEach(x => x.remove());
+            activeArrows.primary = null;
+            const btn = document.getElementById('ep-start');
+            btn.textContent = '▶ Start Analysis';
+            btn.classList.remove('stop');
+            document.getElementById('ep-mv').textContent = 'Stopped';
+            document.getElementById('ep-pill-txt').textContent = 'EvalPulse';
+          }
+
+          document.getElementById('ep-start').onclick = () => {
+            if (running) stopEngineSession();
+            else if (!startEngineSession()) alert('Open a game board on Chess.com first!');
+          };
+
+          // Auto-Start watcher
+          autoBootInterval = setInterval(() => {
+            if (autoStart && !running && document.querySelector('wc-chess-board .piece')) {
+              startEngineSession();
+            }
+          }, 1200);
         })();
         """.trimIndent()
         view?.evaluateJavascript(js, null)
