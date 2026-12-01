@@ -29,7 +29,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Keep screen awake & match midnight slate status bar
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.parseColor("#131A26")
         window.navigationBarColor = Color.parseColor("#131A26")
@@ -113,7 +112,6 @@ class MainActivity : AppCompatActivity() {
                 else -> 1800
             }
 
-            // Stockfish 19 UCI_Elo supports 1320..3190; isMaxElo (3650) unlocks unlimited Skill Level 20
             if (isMaxElo || elo >= 3200 || style != "best") {
                 sendUci("setoption name UCI_LimitStrength value false")
                 sendUci("setoption name Skill Level value 20")
@@ -164,24 +162,50 @@ class MainActivity : AppCompatActivity() {
           let autoDelaySec = cfg.autoDelaySec ?? 1.2;
           let humanVarPct = cfg.humanVarPct ?? 35;
           let hapticOn = cfg.hapticOn ?? true;
-          let activeTab = 'analyze';
 
           let playerColor = 'w';
           let currentSide = 'w';
           let lastPlacement = '';
-          let prevGrid = null;
-          let prevWhiteWinPct = 50.0;
+          let prevWhiteWinPct = 52.8;
           let whiteAccList = [];
           let blackAccList = [];
           let lastBadgeInfo = null;
           let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
           let castlingState = { K: true, Q: true, k: true, q: true };
           let pvCandidates = {};
-          let searchReason = 'player'; // 'player' | 'eval_opp'
+          let plyCount = 0;
           let boardObserver = null;
           let debounceTimer = null;
           let autoPlayTimer = null;
-          let autoBootInterval = null;
+
+          // Common Opening Book Placements (Chess.com style Book Move detection)
+          const BOOK_POSITIONS = new Set([
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR',
+            'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR',
+            'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR',
+            'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R',
+            'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/ppp1pppp/3p4/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/pppppp1p/6p1/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR',
+            'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR',
+            'rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR',
+            'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R',
+            'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R',
+            'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R',
+            'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R',
+            'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R',
+            'rnbqkbnr/pppppp1p/6p1/8/4P3/5N2/PPPP1PPP/RNBQKB1R',
+            'rnbqk1nr/ppppppbp/6p1/8/4P3/5N2/PPPP1PPP/RNBQKB1R',
+            'rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR',
+            'rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR',
+            'rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR',
+            'rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR'
+          ]);
 
           function saveCfg() {
             try {
@@ -279,24 +303,25 @@ class MainActivity : AppCompatActivity() {
               font-size: 9px; color: var(--ep-muted); text-align: center; padding: 5px 8px;
               border-top: 1px solid rgba(255,255,255,0.06); background: rgba(10,14,22,0.5);
             }
-            /* Vertical Eval Bar docked left of board */
+            /* Vertical Evaluation Bar docked inside left edge of board so it's always visible on full-width phones */
             #ep-evalbar {
-              position: absolute; top: 0; bottom: 0; left: -14px; width: 10px;
-              background: #1e293b; border-radius: 4px; overflow: hidden;
-              border: 1px solid rgba(255,255,255,0.18); z-index: 105; pointer-events: none;
+              position: absolute; top: 2px; bottom: 2px; left: 2px; width: 8px;
+              background: rgba(15, 23, 42, 0.88); border-radius: 4px; overflow: hidden;
+              border: 1px solid rgba(255,255,255,0.35); z-index: 107; pointer-events: none;
+              box-shadow: 0 2px 6px rgba(0,0,0,0.6);
             }
             #ep-evalfill {
-              position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
-              background: linear-gradient(180deg, #e2e8f0, #f8fafc); transition: height 0.35s ease;
+              position: absolute; left: 0; right: 0; bottom: 0; height: 52%;
+              background: linear-gradient(180deg, #ffffff, #cbd5e1); transition: height 0.35s ease;
             }
-            /* Chess.com-style Move Classification Badge */
+            /* Chess.com-authentic Review Badge */
             .ep-rev-badge {
               position: absolute; width: 22px; height: 22px; border-radius: 50%;
-              font-family: sans-serif; font-size: 11px; font-weight: 900;
+              font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11px; font-weight: 900;
               display: flex; align-items: center; justify-content: center;
-              color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.65);
-              border: 1.5px solid rgba(255,255,255,0.85); pointer-events: none; z-index: 106;
-              transform: translate(25%, -25%);
+              color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.7);
+              border: 1.5px solid rgba(255,255,255,0.9); pointer-events: none; z-index: 108;
+              transform: translate(-15%, -15%);
             }
             #ep-arrow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 103; }
           `;
@@ -320,7 +345,6 @@ class MainActivity : AppCompatActivity() {
               <button class="ep-min-btn" id="ep-min">✕</button>
             </div>
 
-            <!-- TAB 1: ANALYZE -->
             <div class="ep-pane act" id="pane-analyze">
               <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
               <div class="ep-row2">
@@ -352,7 +376,7 @@ class MainActivity : AppCompatActivity() {
                   <div class="ep-acc-pills">
                     <span class="ep-acc">You <b id="ep-acc-you">—</b></span>
                     <span class="ep-acc">Opp <b id="ep-acc-opp">—</b></span>
-                    <span class="ep-ev" id="ep-ev">0.0</span>
+                    <span class="ep-ev" id="ep-ev">+0.3</span>
                   </div>
                 </div>
                 <div class="ep-rs" id="ep-rs">Open a game on Chess.com and tap Start.</div>
@@ -360,7 +384,6 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
-            <!-- TAB 2: AUTOPLAY -->
             <div class="ep-pane" id="pane-auto">
               <div class="ep-chk-row">
                 <span>Enable Autoplay Moves</span>
@@ -377,11 +400,10 @@ class MainActivity : AppCompatActivity() {
                 </div>
               </div>
               <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-                Human Pacing plays recaptures faster and pauses longer on complex tactical positions with natural timing variance.
+                Base Delay sets average move wait; Human Pacing Var % randomizes timing naturally around that delay.
               </div>
             </div>
 
-            <!-- TAB 3: CONFIG -->
             <div class="ep-pane" id="pane-config">
               <div class="ep-chk-row">
                 <span>Auto-Start on Board Detected</span>
@@ -392,7 +414,7 @@ class MainActivity : AppCompatActivity() {
                 <input type="checkbox" id="ep-showbar" ${'$'}{showEvalBar?'checked':''}>
               </div>
               <div class="ep-chk-row">
-                <span>Move Review Badges (!! / ??)</span>
+                <span>Move Review Badges (📖 / !! / ??)</span>
                 <input type="checkbox" id="ep-showbdg" ${'$'}{showBadges?'checked':''}>
               </div>
               <div class="ep-chk-row">
@@ -414,7 +436,6 @@ class MainActivity : AppCompatActivity() {
           pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round"/></svg><span id="ep-pill-txt">EvalPulse</span>`;
           document.body.appendChild(pill);
 
-          // Tab switching
           wrap.querySelectorAll('.ep-tab').forEach(btn => {
             btn.onclick = () => {
               wrap.querySelectorAll('.ep-tab').forEach(b => b.classList.remove('act'));
@@ -427,7 +448,6 @@ class MainActivity : AppCompatActivity() {
           document.getElementById('ep-min').onclick = () => { wrap.classList.add('hidden'); pill.classList.add('vis'); };
           pill.onclick = () => { wrap.classList.remove('hidden'); pill.classList.remove('vis'); };
 
-          // Draggable HUD
           let drag = null;
           const hdr = document.getElementById('ep-drag-hdr');
           hdr.addEventListener('pointerdown', e => {
@@ -444,7 +464,6 @@ class MainActivity : AppCompatActivity() {
           });
           hdr.addEventListener('pointerup', () => { drag = null; });
 
-          // Controls listeners
           document.getElementById('ep-style').onchange = e => { activeStyle = e.target.value; saveCfg(); };
           document.getElementById('ep-elo').onchange = e => {
             let v = parseInt(e.target.value, 10) || 1600;
@@ -460,7 +479,7 @@ class MainActivity : AppCompatActivity() {
           document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
           document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
           document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
-          document.getElementById('ep-showbar').onchange = e => { showEvalBar = e.target.checked; saveCfg(); updateEvalBar(50, false); };
+          document.getElementById('ep-showbar').onchange = e => { showEvalBar = e.target.checked; saveCfg(); updateEvalBar(prevWhiteWinPct, playerColor === 'b'); };
           document.getElementById('ep-showbdg').onchange = e => { showBadges = e.target.checked; saveCfg(); if (!showBadges) document.querySelectorAll('.ep-rev-badge').forEach(x=>x.remove()); };
           document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
           document.getElementById('ep-haptic').onchange = e => { hapticOn = e.target.checked; saveCfg(); };
@@ -477,7 +496,6 @@ class MainActivity : AppCompatActivity() {
               bar = document.createElement('div');
               bar.id = 'ep-evalbar';
               bar.innerHTML = '<div id="ep-evalfill"></div>';
-              board.style.overflow = 'visible';
               board.appendChild(bar);
             }
             const fill = document.getElementById('ep-evalfill');
@@ -485,19 +503,21 @@ class MainActivity : AppCompatActivity() {
             fill.style.height = pct + '%';
           }
 
-          function showMoveReviewBadge(destSq, winLoss, isSacrifice, flipped) {
+          function showMoveReviewBadge(destSq, winLoss, isBook, flipped) {
             document.querySelectorAll('.ep-rev-badge').forEach(x => x.remove());
             if (!showBadges || !destSq || destSq.length < 2) return;
             const board = document.querySelector('wc-chess-board');
             if (!board) return;
 
-            let label = '★', bg = '#10b981';
-            if (isSacrifice && winLoss <= 3.5) { label = '!!'; bg = '#06b6d4'; }
-            else if (winLoss <= 1.2) { label = '!'; bg = '#38bdf8'; }
-            else if (winLoss <= 3.0) { label = '★'; bg = '#10b981'; }
-            else if (winLoss <= 7.5) { label = '?!'; bg = '#eab308'; }
-            else if (winLoss <= 15.0) { label = '?'; bg = '#f97316'; }
-            else { label = '??'; bg = '#ef4444'; }
+            // Chess.com authentic badge palette & thresholds
+            let label = '★', bg = '#81b64c'; // Chess.com Best Green
+            if (isBook) { label = '📖'; bg = '#a88865'; } // Chess.com Book Brown
+            else if (winLoss <= 0.5) { label = '★'; bg = '#81b64c'; } // Best Move
+            else if (winLoss <= 2.0) { label = '✓'; bg = '#96bc4b'; } // Excellent
+            else if (winLoss <= 5.0) { label = '!'; bg = '#5c8bb0'; } // Good / Great
+            else if (winLoss <= 10.0) { label = '?!'; bg = '#f7c631'; } // Inaccuracy
+            else if (winLoss <= 20.0) { label = '?'; bg = '#e6912c'; } // Mistake
+            else { label = '??'; bg = '#ca3431'; } // Blunder
 
             const m = { a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8 };
             let fx = m[destSq[0]], fy = parseInt(destSq[1], 10);
@@ -521,14 +541,14 @@ class MainActivity : AppCompatActivity() {
             document.getElementById('ep-acc-opp').textContent = avg(oppArr);
           }
 
-          function recordMoveAccuracy(moverSide, newWhiteWinPct, destSq, isSac) {
+          function recordMoveAccuracy(moverSide, newWhiteWinPct, destSq, isBook) {
             const winBefore = moverSide === 'w' ? prevWhiteWinPct : (100 - prevWhiteWinPct);
             const winAfter = moverSide === 'w' ? newWhiteWinPct : (100 - newWhiteWinPct);
-            const winLoss = Math.max(0, winBefore - winAfter);
-            const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669));
+            const winLoss = isBook ? 0 : Math.max(0, winBefore - winAfter);
+            const acc = isBook ? 100.0 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669));
             if (moverSide === 'w') whiteAccList.push(acc); else blackAccList.push(acc);
             updateAccuracyUI();
-            showMoveReviewBadge(destSq, winLoss, isSac, playerColor === 'b');
+            showMoveReviewBadge(destSq, winLoss, isBook, playerColor === 'b');
             prevWhiteWinPct = newWhiteWinPct;
           }
 
@@ -538,7 +558,6 @@ class MainActivity : AppCompatActivity() {
             const board = document.querySelector('wc-chess-board');
             if (!board) return;
 
-            // Realistic human pacing: base delay +/- humanVarPct jitter
             const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
             const waitMs = Math.max(220, Math.round(autoDelaySec * 1000 * jitter));
 
@@ -579,8 +598,11 @@ class MainActivity : AppCompatActivity() {
           function getBoardGrid() {
             const board = document.querySelector('wc-chess-board');
             if (!board) return null;
+            // Skip mid-animation frames where Chess.com temporarily attaches 'dragging' or 'animating'
+            if (board.querySelector('.dragging')) return null;
+
             const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
-            let wk = 0, bk = 0;
+            let wk = 0, bk = 0, total = 0;
             for (const p of board.querySelectorAll('.piece')) {
               let type = null, sq = null;
               for (const c of p.classList) {
@@ -595,9 +617,10 @@ class MainActivity : AppCompatActivity() {
                 if (ch === 'K') wk++;
                 if (ch === 'k') bk++;
                 grid[7 - r][f] = ch;
+                total++;
               }
             }
-            if (wk !== 1 || bk !== 1) return null;
+            if (wk !== 1 || bk !== 1 || total < 2) return null;
             return grid;
           }
 
@@ -769,7 +792,7 @@ class MainActivity : AppCompatActivity() {
               updateEvalBar(newWhiteWin, playerColor === 'b');
 
               if (lastBadgeInfo && lastBadgeInfo.destSq) {
-                recordMoveAccuracy(lastBadgeInfo.movedSide, newWhiteWin, lastBadgeInfo.destSq, false);
+                recordMoveAccuracy(lastBadgeInfo.movedSide, newWhiteWin, lastBadgeInfo.destSq, lastBadgeInfo.isBook);
                 lastBadgeInfo = null;
               }
 
@@ -808,8 +831,10 @@ class MainActivity : AppCompatActivity() {
             playerColor = board.classList.contains('flipped') ? 'b' : 'w';
             castlingState = { K: true, Q: true, k: true, q: true };
             whiteAccList = []; blackAccList = [];
-            prevWhiteWinPct = 50.0;
+            prevWhiteWinPct = 52.8;
+            plyCount = 0;
             updateAccuracyUI();
+            updateEvalBar(prevWhiteWinPct, playerColor === 'b');
 
             const g = getBoardGrid();
             if (g) {
@@ -825,6 +850,9 @@ class MainActivity : AppCompatActivity() {
               if (activeArrows.primary && !document.getElementById('ep-arrow-svg')) {
                 drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
               }
+              if (showEvalBar && !document.getElementById('ep-evalbar')) {
+                updateEvalBar(prevWhiteWinPct, playerColor === 'b');
+              }
               clearTimeout(debounceTimer);
               debounceTimer = setTimeout(() => {
                 const ng = getBoardGrid();
@@ -832,16 +860,18 @@ class MainActivity : AppCompatActivity() {
                 const np = gridToPlacement(ng);
                 if (np === lastPlacement) return;
                 lastPlacement = np;
+                plyCount++;
 
                 const info = detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
                 currentSide = info.turn;
-                lastBadgeInfo = { movedSide: info.movedSide, destSq: info.destSq };
+                const isBook = plyCount <= 10 && BOOK_POSITIONS.has(np);
+                lastBadgeInfo = { movedSide: info.movedSide, destSq: info.destSq, isBook };
 
                 document.getElementById('ep-arrow-svg')?.remove();
                 activeArrows.primary = null;
                 pvCandidates = {};
                 NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo);
-              }, 170);
+              }, 260);
             });
             boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
             return true;
@@ -868,8 +898,7 @@ class MainActivity : AppCompatActivity() {
             else if (!startEngineSession()) alert('Open a game board on Chess.com first!');
           };
 
-          // Auto-Start watcher
-          autoBootInterval = setInterval(() => {
+          setInterval(() => {
             if (autoStart && !running && document.querySelector('wc-chess-board .piece')) {
               startEngineSession();
             }
