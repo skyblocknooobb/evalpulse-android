@@ -13,7 +13,7 @@ A streamlined, 100% open-source Android chess companion app (`com.skyblocknooobb
 | :---: | :---: |
 | ![Board Overview](assets/board.jpg) | ![Analysis HUD](assets/analyze.jpg) |
 
-| Autoplay & Pacing | Config & Personalities |
+| Autoplay & Pacing | Config |
 | :---: | :---: |
 | ![Autoplay Settings](assets/autoplay.jpg) | ![Config Tab](assets/config.jpg) |
 
