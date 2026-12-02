@@ -21,10 +21,10 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Create jniLibs Directory
         run: mkdir -p app/src/main/jniLibs/arm64-v8a
@@ -33,6 +33,7 @@ jobs:
         run: |
           curl -L -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so \
           https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv8a
+          ls -lh app/src/main/jniLibs/arm64-v8a/libstockfish19.so
 
       - name: Decode Keystore
         env:
@@ -48,11 +49,16 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleRelease
+          else
+            gradle assembleRelease
+          fi
 
       - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: EvalPulse-v2.3-signed
           path: app/build/outputs/apk/release/app-release.apk
-          
