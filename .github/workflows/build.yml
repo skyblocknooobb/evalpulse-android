@@ -31,9 +31,17 @@ jobs:
 
       - name: Download Stockfish 19 Engine Binary
         run: |
-          curl -L -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so \
+          echo "Downloading Stockfish 19..."
+          curl -L -f -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so \
           https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv8a
-          ls -lh app/src/main/jniLibs/arm64-v8a/libstockfish19.so
+          
+          # Verify file size (Stockfish binary should be ~70MB+)
+          FILE_SIZE=$(stat -c%s "app/src/main/jniLibs/arm64-v8a/libstockfish19.so" 2>/dev/null || stat -f%z "app/src/main/jniLibs/arm64-v8a/libstockfish19.so")
+          echo "Downloaded engine size: $FILE_SIZE bytes"
+          if [ "$FILE_SIZE" -lt 1000000 ]; then
+            echo "ERROR: Downloaded engine binary is too small or missing!"
+            exit 1
+          fi
 
       - name: Decode Keystore
         env:
