@@ -2,38 +2,56 @@ name: Build EvalPulse APK
 
 on:
   push:
-    branches:
-      - working
-  workflow_dispatch:
+    branches: [ "working" ]
+  pull_request:
+    branches: [ "working" ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
+          distribution: 'temurin'
+          java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Get Stockfish
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Create jniLibs Directory
+        run: mkdir -p app/src/main/jniLibs/arm64-v8a
+
+      - name: Download Stockfish 19 Engine Binary
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          curl -fL "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz" -o sf.tar.gz || curl -fL "https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-android-arm64-universal.tar.gz" -o sf.tar.gz
-          tar -xzf sf.tar.gz
-          SF_BIN=$(find . -type f -name "stockfish*" ! -name "*.tar.gz" | head -n 1)
-          cp "$SF_BIN" app/src/main/jniLibs/arm64-v8a/libstockfish19.so
-          chmod +x app/src/main/jniLibs/arm64-v8a/libstockfish19.so
+          curl -L -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so \
+          https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv8a
 
-      - name: Build APK
-        run: gradle assembleDebug
+      - name: Decode Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+          fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Upload Signed APK Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: EvalPulse-Overlay-v1.0
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: EvalPulse-v2.3-signed
+          path: app/build/outputs/apk/release/app-release.apk
