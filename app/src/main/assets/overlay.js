@@ -1,8 +1,8 @@
 (function() {
-  if (window.__epV2Injected) return;
-  window.__epV2Injected = true;
+  if (window.__epV23Injected) return;
+  window.__epV23Injected = true;
 
-  const STORE = 'evalpulse_v2_cfg';
+  const STORE = 'evalpulse_v23_cfg';
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
@@ -212,13 +212,18 @@
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <h4>⚡ EvalPulse</h4>
+        <h4>⚡ EvalPulse v2.3</h4>
         <p style="margin:2px 0 6px 0;">Open-source native Android chess companion powered by local Stockfish 19.</p>
         <h4>🎨 Arrow Legend</h4>
         <ul style="margin:0 0 6px 16px; padding:0;">
           <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality.</li>
           <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
           <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
+        </ul>
+        <h4>⏱️ Autoplay &amp; Pacing</h4>
+        <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
+          <li><b>Base Delay (sec):</b> The target average wait time (in seconds) before EvalPulse executes a move on the board.</li>
+          <li><b>Human Pacing Var %:</b> Adds natural random jitter (± percentage) around the Base Delay so moves don't fire at robotic, identical intervals.</li>
         </ul>
         <h4>🧠 Playstyle Personalities</h4>
         <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
