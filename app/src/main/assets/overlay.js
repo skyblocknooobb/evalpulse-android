@@ -1,8 +1,8 @@
 (function() {
-  if (window.__epV24Injected) return;
-  window.__epV24Injected = true;
+  if (window.__epV25Injected) return;
+  window.__epV25Injected = true;
 
-  const STORE = 'evalpulse_v24_cfg';
+  const STORE = 'evalpulse_v25_cfg';
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
@@ -16,6 +16,7 @@
   let autoPlay = cfg.autoPlay ?? false;
   let autoDelaySec = cfg.autoDelaySec ?? 1.2;
   let humanVarPct = cfg.humanVarPct ?? 35;
+  let timePressureSim = cfg.timePressureSim ?? true;
   let engineThreads = cfg.threads ?? 2;
   let engineHash = cfg.hash ?? 32;
 
@@ -37,7 +38,8 @@
     try {
       localStorage.setItem(STORE, JSON.stringify({
         elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
-        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct, threads: engineThreads, hash: engineHash
+        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct,
+        timePressureSim, threads: engineThreads, hash: engineHash
       }));
     } catch {}
   }
@@ -190,6 +192,10 @@
         <span>Enable Autoplay Moves</span>
         <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
       </div>
+      <div class="ep-chk-row">
+        <span>Time-Pressure Panic (&lt;2m / &lt;1m)</span>
+        <input type="checkbox" id="ep-timepress" ${timePressureSim?'checked':''}>
+      </div>
       <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
         <div class="ep-field">
           <span class="ep-lbl">Base Delay (sec)</span>
@@ -201,7 +207,7 @@
         </div>
       </div>
       <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-        Clock-aware scaling accelerates moves automatically when your clock drops below 30s.
+        <b>Time-Pressure Panic:</b> Under 2:00, moves speed up and allow inaccuracies. Under 1:00, moves snap rapidly with higher blunder risk.
       </div>
     </div>
 
@@ -237,24 +243,23 @@
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <h4>⚡ EvalPulse v2.4 Final</h4>
-        <p style="margin:2px 0 6px 0;">Advanced cross-platform chess companion with Stockfish 19, Pondering, &amp; Lichess support.</p>
+        <h4>⚡ EvalPulse v2.5 Final</h4>
+        <p style="margin:2px 0 6px 0;">Native Android chess companion with Stockfish 19, Pondering, Lichess support, &amp; Time-Pressure Panic simulation.</p>
         <h4>🎨 Arrow Legend</h4>
         <ul style="margin:0 0 6px 16px; padding:0;">
-          <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality.</li>
+          <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality &amp; clock state.</li>
           <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
           <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
         </ul>
-        <h4>⏱️ Clock-Aware Autoplay &amp; Pacing</h4>
+        <h4>⏱️ Autoplay &amp; Time-Pressure Tiers</h4>
         <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Base Delay &amp; Jitter:</b> Target delay with human randomness variance.</li>
-          <li><b>Time Scraper:</b> Automatically scales down delay when time drops under 30s.</li>
+          <li><b>Base Delay &amp; Pacing Var %:</b> Average move wait time with natural random jitter.</li>
+          <li><b>&lt; 2:00 Time Trouble:</b> Cuts delay by ~40% and introduces occasional inaccuracies.</li>
+          <li><b>&lt; 1:00 Panic Scramble:</b> Cuts delay by ~70% with erratic pacing and realistic scramble mistakes/blunders.</li>
         </ul>
         <h4>🧠 Playstyle Personalities</h4>
         <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Engine Best:</b> Pure Stockfish 19 calculation.</li>
-          <li><b>Human Realistic:</b> Scales accuracy to your chosen Elo.</li>
-          <li><b>Mikhail Tal / Magnus / Fischer / Karpov / Trickster / Bullet:</b> Tailored move weights.</li>
+          <li><b>Engine Best / Human Realistic / Mikhail Tal / Magnus / Fischer / Karpov / Trickster / Bullet</b></li>
         </ul>
       </div>
     </div>
@@ -308,6 +313,7 @@
     e.target.value = targetDepth; saveCfg();
   };
   document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
+  document.getElementById('ep-timepress').onchange = e => { timePressureSim = e.target.checked; saveCfg(); };
   document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
   document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
   document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
@@ -328,17 +334,27 @@
   }
 
   function getPlayerClockSeconds() {
-    // Scrapes clock elements from Chess.com or Lichess
     const clockEl = document.querySelector('.clock-player-component.player-bottom .clock-time-monospace') ||
+                    document.querySelector('.clock-bottom .clock-time-monospace') ||
                     document.querySelector('.rclock-bottom .time') ||
                     document.querySelector('.clock-bottom');
     if (!clockEl) return 999;
-    const txt = clockEl.textContent.trim();
+    const txt = clockEl.textContent.trim().replace(/\s+/g, '');
     if (txt.includes(':')) {
       const parts = txt.split(':').map(Number);
+      if (parts.some(isNaN)) return 999;
       return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
     }
-    return parseFloat(txt) || 999;
+    const sec = parseFloat(txt);
+    return isNaN(sec) ? 999 : sec;
+  }
+
+  function getTimePressureTier() {
+    if (!timePressureSim) return 'normal';
+    const secs = getPlayerClockSeconds();
+    if (secs < 60) return 'panic';     // Under 1 minute
+    if (secs < 120) return 'trouble';  // Under 2 minutes
+    return 'normal';
   }
 
   function executeAutoPlayMove(uci) {
@@ -347,13 +363,20 @@
     const board = getBoardElement();
     if (!board) return;
 
+    const tier = getTimePressureTier();
     let effectiveDelay = autoDelaySec;
-    if (getPlayerClockSeconds() < 30) {
-      effectiveDelay = Math.max(0.3, effectiveDelay * 0.5); // Speed up under 30s
+    let effectiveVar = humanVarPct;
+
+    if (tier === 'panic') {
+      effectiveDelay = Math.max(0.25, autoDelaySec * 0.30);
+      effectiveVar = Math.min(80, humanVarPct + 25);
+    } else if (tier === 'trouble') {
+      effectiveDelay = Math.max(0.45, autoDelaySec * 0.60);
+      effectiveVar = Math.min(80, humanVarPct + 12);
     }
 
-    const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
-    const waitMs = Math.max(180, Math.round(effectiveDelay * 1000 * jitter));
+    const jitter = 1 + ((Math.random() * 2 - 1) * (effectiveVar / 100));
+    const waitMs = Math.max(160, Math.round(effectiveDelay * 1000 * jitter));
 
     autoPlayTimer = setTimeout(() => {
       if (!running || !autoPlay) return;
@@ -402,7 +425,6 @@
         if (c.length === 2 && (c[0] === 'w' || c[0] === 'b')) type = c;
         else if (c.startsWith('square-')) sq = c.slice(7);
       }
-      // Lichess fallback parsing
       if (!type) {
         if (p.classList.contains('white')) type = 'w';
         else if (p.classList.contains('black')) type = 'b';
@@ -411,7 +433,6 @@
         }
       }
       if (!sq) {
-        // Lichess coordinate transform support
         const style = p.getAttribute('style') || '';
         const match = style.match(/transform: translate\((\d+(?:\.\d+)?)px,\s*(\d+(?:\.\d+)?)px\)/);
         if (match) {
@@ -490,7 +511,34 @@
 
   function pickPersonalityMove(list, grid) {
     const top = list[0];
-    if (activeStyle === 'best' || list.length === 1) return { cand: top, note: 'Engine Top Line' };
+    const tier = getTimePressureTier();
+
+    // Time-pressure inaccuracy & blunder injection (<2m and <1m)
+    if (tier !== 'normal' && list.length > 1) {
+      const roll = Math.random();
+      if (tier === 'panic' && roll < 0.55) {
+        // Under 1m: pick from MultiPV 2-4 within 260cp (allows mistakes/blunders without instant mate-in-1 suicide)
+        const pool = list.slice(1).filter(c => (top.cp - c.cp) <= 260 && (c.mate === null || c.mate > -2));
+        if (pool.length > 0) {
+          const chosen = pool[Math.floor(Math.random() * pool.length)];
+          const loss = top.cp - chosen.cp;
+          const tag = loss > 140 ? 'Panic Blunder (<1m)' : 'Panic Mistake (<1m)';
+          return { cand: chosen, note: tag };
+        }
+      } else if (tier === 'trouble' && roll < 0.35) {
+        // Under 2m: pick MultiPV 2 or 3 within 115cp (simulates rushed inaccuracies)
+        const pool = list.slice(1, 3).filter(c => (top.cp - c.cp) <= 115 && c.mate === null);
+        if (pool.length > 0) {
+          const chosen = pool[Math.floor(Math.random() * pool.length)];
+          return { cand: chosen, note: 'Time Trouble Inaccuracy (<2m)' };
+        }
+      }
+    }
+
+    if (activeStyle === 'best' || list.length === 1) {
+      const suffix = tier === 'panic' ? ' · Panic (<1m)' : (tier === 'trouble' ? ' · Rushed (<2m)' : '');
+      return { cand: top, note: 'Engine Top Line' + suffix };
+    }
 
     const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
     let best = { cand: top, score: -9999, note: '' };
@@ -621,7 +669,6 @@
         document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
         document.getElementById('ep-th').textContent = '';
 
-        // Ponder on opponent's turn
         if (predictedReply) {
           const g = getBoardGrid();
           if (g) {
@@ -667,7 +714,6 @@
         const np = gridToPlacement(ng);
         if (np === lastPlacement) return;
 
-        // Detect En Passant and halfmove clock
         epSquare = '-';
         if (Math.abs(lastPlacement.length - np.length) > 0) halfMoveClock = 0; else halfMoveClock++;
         fullMoveNumber++;
