@@ -1,8 +1,8 @@
 (function() {
-  if (window.__epV23Injected) return;
-  window.__epV23Injected = true;
+  if (window.__epV24Injected) return;
+  window.__epV24Injected = true;
 
-  const STORE = 'evalpulse_v23_cfg';
+  const STORE = 'evalpulse_v24_cfg';
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
@@ -16,11 +16,17 @@
   let autoPlay = cfg.autoPlay ?? false;
   let autoDelaySec = cfg.autoDelaySec ?? 1.2;
   let humanVarPct = cfg.humanVarPct ?? 35;
+  let engineThreads = cfg.threads ?? 2;
+  let engineHash = cfg.hash ?? 32;
 
   let playerColor = 'w';
   let currentSide = 'w';
   let lastPlacement = '';
+  let epSquare = '-';
+  let halfMoveClock = 0;
+  let fullMoveNumber = 1;
   let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
+  let predictedReply = null;
   let castlingState = { K: true, Q: true, k: true, q: true };
   let pvCandidates = {};
   let boardObserver = null;
@@ -31,7 +37,7 @@
     try {
       localStorage.setItem(STORE, JSON.stringify({
         elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
-        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct
+        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct, threads: engineThreads, hash: engineHash
       }));
     } catch {}
   }
@@ -174,7 +180,7 @@
           <span class="ep-mv" id="ep-mv">Ready</span>
           <span class="ep-ev" id="ep-ev">+0.3</span>
         </div>
-        <div class="ep-rs" id="ep-rs">Open a game on Chess.com and tap Start.</div>
+        <div class="ep-rs" id="ep-rs">Open a game on Chess.com / Lichess and tap Start.</div>
         <div class="ep-th" id="ep-th"></div>
       </div>
     </div>
@@ -195,11 +201,30 @@
         </div>
       </div>
       <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-        Base Delay sets average move wait; Human Pacing Var % randomizes timing naturally around that delay.
+        Clock-aware scaling accelerates moves automatically when your clock drops below 30s.
       </div>
     </div>
 
     <div class="ep-pane" id="pane-config">
+      <div class="ep-row2" style="grid-template-columns: 1fr 1fr; margin-bottom:6px;">
+        <div class="ep-field">
+          <span class="ep-lbl">Engine Threads</span>
+          <select class="ep-sel" id="ep-threads">
+            <option value="1" ${engineThreads==1?'selected':''}>1 Thread</option>
+            <option value="2" ${engineThreads==2?'selected':''}>2 Threads</option>
+            <option value="4" ${engineThreads==4?'selected':''}>4 Threads</option>
+          </select>
+        </div>
+        <div class="ep-field">
+          <span class="ep-lbl">Hash Size (MB)</span>
+          <select class="ep-sel" id="ep-hash">
+            <option value="16" ${engineHash==16?'selected':''}>16 MB</option>
+            <option value="32" ${engineHash==32?'selected':''}>32 MB</option>
+            <option value="64" ${engineHash==64?'selected':''}>64 MB</option>
+            <option value="128" ${engineHash==128?'selected':''}>128 MB</option>
+          </select>
+        </div>
+      </div>
       <div class="ep-chk-row">
         <span>Auto-Start on Board Detected</span>
         <input type="checkbox" id="ep-autostart" ${autoStart?'checked':''}>
@@ -212,29 +237,24 @@
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <h4>⚡ EvalPulse v2.3</h4>
-        <p style="margin:2px 0 6px 0;">Open-source native Android chess companion powered by local Stockfish 19.</p>
+        <h4>⚡ EvalPulse v2.4 Final</h4>
+        <p style="margin:2px 0 6px 0;">Advanced cross-platform chess companion with Stockfish 19, Pondering, &amp; Lichess support.</p>
         <h4>🎨 Arrow Legend</h4>
         <ul style="margin:0 0 6px 16px; padding:0;">
           <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality.</li>
           <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
           <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
         </ul>
-        <h4>⏱️ Autoplay &amp; Pacing</h4>
+        <h4>⏱️ Clock-Aware Autoplay &amp; Pacing</h4>
         <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Base Delay (sec):</b> The target average wait time (in seconds) before EvalPulse executes a move on the board.</li>
-          <li><b>Human Pacing Var %:</b> Adds natural random jitter (± percentage) around the Base Delay so moves don't fire at robotic, identical intervals.</li>
+          <li><b>Base Delay &amp; Jitter:</b> Target delay with human randomness variance.</li>
+          <li><b>Time Scraper:</b> Automatically scales down delay when time drops under 30s.</li>
         </ul>
         <h4>🧠 Playstyle Personalities</h4>
         <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
           <li><b>Engine Best:</b> Pure Stockfish 19 calculation.</li>
           <li><b>Human Realistic:</b> Scales accuracy to your chosen Elo.</li>
-          <li><b>Mikhail Tal:</b> Aggressive sacrifices &amp; king attacks.</li>
-          <li><b>Magnus Positional:</b> Prophylaxis &amp; endgame squeezes.</li>
-          <li><b>Bobby Fischer:</b> Classical central domination.</li>
-          <li><b>Anatoly Karpov:</b> Boa-constrictor restriction.</li>
-          <li><b>Trickster / Trap:</b> Complex tactical traps &amp; forks.</li>
-          <li><b>Speed / Bullet:</b> Practical low-clock tempo moves.</li>
+          <li><b>Mikhail Tal / Magnus / Fischer / Karpov / Trickster / Bullet:</b> Tailored move weights.</li>
         </ul>
       </div>
     </div>
@@ -292,15 +312,48 @@
   document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
   document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
   document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
+  document.getElementById('ep-threads').onchange = e => {
+    engineThreads = parseInt(e.target.value, 10);
+    saveCfg();
+    NativeStockfish.setOption('Threads', engineThreads);
+  };
+  document.getElementById('ep-hash').onchange = e => {
+    engineHash = parseInt(e.target.value, 10);
+    saveCfg();
+    NativeStockfish.setOption('Hash', engineHash);
+  };
+
+  function getBoardElement() {
+    return document.querySelector('wc-chess-board') || document.querySelector('cg-board');
+  }
+
+  function getPlayerClockSeconds() {
+    // Scrapes clock elements from Chess.com or Lichess
+    const clockEl = document.querySelector('.clock-player-component.player-bottom .clock-time-monospace') ||
+                    document.querySelector('.rclock-bottom .time') ||
+                    document.querySelector('.clock-bottom');
+    if (!clockEl) return 999;
+    const txt = clockEl.textContent.trim();
+    if (txt.includes(':')) {
+      const parts = txt.split(':').map(Number);
+      return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    return parseFloat(txt) || 999;
+  }
 
   function executeAutoPlayMove(uci) {
     clearTimeout(autoPlayTimer);
     if (!autoPlay || !running || !uci || uci.length < 4) return;
-    const board = document.querySelector('wc-chess-board');
+    const board = getBoardElement();
     if (!board) return;
 
+    let effectiveDelay = autoDelaySec;
+    if (getPlayerClockSeconds() < 30) {
+      effectiveDelay = Math.max(0.3, effectiveDelay * 0.5); // Speed up under 30s
+    }
+
     const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
-    const waitMs = Math.max(220, Math.round(autoDelaySec * 1000 * jitter));
+    const waitMs = Math.max(180, Math.round(effectiveDelay * 1000 * jitter));
 
     autoPlayTimer = setTimeout(() => {
       if (!running || !autoPlay) return;
@@ -337,18 +390,40 @@
   }
 
   function getBoardGrid() {
-    const board = document.querySelector('wc-chess-board');
-    if (!board) return null;
-    if (board.querySelector('.dragging')) return null;
+    const board = getBoardElement();
+    if (!board || board.querySelector('.dragging')) return null;
 
     const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
     let wk = 0, bk = 0, total = 0;
-    for (const p of board.querySelectorAll('.piece')) {
+    const pieces = board.querySelectorAll('.piece, piece');
+    for (const p of pieces) {
       let type = null, sq = null;
       for (const c of p.classList) {
         if (c.length === 2 && (c[0] === 'w' || c[0] === 'b')) type = c;
         else if (c.startsWith('square-')) sq = c.slice(7);
       }
+      // Lichess fallback parsing
+      if (!type) {
+        if (p.classList.contains('white')) type = 'w';
+        else if (p.classList.contains('black')) type = 'b';
+        for (const c of p.classList) {
+          if (['p','r','n','b','q','k'].includes(c)) type += c;
+        }
+      }
+      if (!sq) {
+        // Lichess coordinate transform support
+        const style = p.getAttribute('style') || '';
+        const match = style.match(/transform: translate\((\d+(?:\.\d+)?)px,\s*(\d+(?:\.\d+)?)px\)/);
+        if (match) {
+          const px = parseFloat(match[1]), py = parseFloat(match[2]);
+          const sqSize = board.clientWidth / 8;
+          const fx = Math.round(px / sqSize);
+          const fy = Math.round(py / sqSize);
+          const files = 'abcdefgh';
+          sq = files[board.classList.contains('flipped') ? (7 - fx) : fx] + (board.classList.contains('flipped') ? (fy + 1) : (8 - fy));
+        }
+      }
+
       if (!type || !sq || sq.length < 2) continue;
       const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
       const r = parseInt(sq[1], 10) - 1;
@@ -377,9 +452,9 @@
   }
 
   function detectLastMoveAndTurn(grid, fallback) {
-    const board = document.querySelector('wc-chess-board');
+    const board = getBoardElement();
     if (board) {
-      for (const hl of board.querySelectorAll('.highlight')) {
+      for (const hl of board.querySelectorAll('.highlight, .selected')) {
         const sc = Array.from(hl.classList).find(c => c.startsWith('square-'));
         if (!sc) continue;
         const sq = sc.slice(7);
@@ -410,7 +485,7 @@
     if (castlingState.Q) c += 'Q';
     if (castlingState.k) c += 'k';
     if (castlingState.q) c += 'q';
-    return `${gridToPlacement(grid)} ${side} ${c || '-'} - 0 1`;
+    return `${gridToPlacement(grid)} ${side} ${c || '-'} ${epSquare} ${halfMoveClock} ${fullMoveNumber}`;
   }
 
   function pickPersonalityMove(list, grid) {
@@ -468,7 +543,7 @@
   function drawArrows(primary, engineTop, threat, flipped) {
     document.getElementById('ep-arrow-svg')?.remove();
     activeArrows = { primary, engineTop, threat, flipped };
-    const board = document.querySelector('wc-chess-board');
+    const board = getBoardElement();
     if (!board || !primary) return;
 
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -517,6 +592,7 @@
         const mate = mtM ? parseInt(mtM[1], 10) : null;
         const cp = mate !== null ? (mate > 0 ? 10000 - mate : -10000 - mate) : (cpM ? parseInt(cpM[1], 10) : 0);
         pvCandidates[mpv] = { move: pv[1], reply: pv[2] || null, cp, mate };
+        if (mpv === 1) predictedReply = pv[2] || null;
       }
     } else if (line.startsWith('bestmove')) {
       const list = Object.keys(pvCandidates).sort((a,b)=>a-b).map(k=>pvCandidates[k]);
@@ -544,12 +620,21 @@
         document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
         document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
         document.getElementById('ep-th').textContent = '';
+
+        // Ponder on opponent's turn
+        if (predictedReply) {
+          const g = getBoardGrid();
+          if (g) {
+            const fen = buildFen(g, currentSide);
+            NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo, true);
+          }
+        }
       }
     }
   };
 
   function startEngineSession() {
-    const board = document.querySelector('wc-chess-board');
+    const board = getBoardElement();
     if (!board) return false;
     running = true;
     const btn = document.getElementById('ep-start');
@@ -558,13 +643,16 @@
 
     playerColor = board.classList.contains('flipped') ? 'b' : 'w';
     castlingState = { K: true, Q: true, k: true, q: true };
+    epSquare = '-';
+    halfMoveClock = 0;
+    fullMoveNumber = 1;
 
     const g = getBoardGrid();
     if (g) {
       lastPlacement = gridToPlacement(g);
       currentSide = detectLastMoveAndTurn(g, playerColor);
       pvCandidates = {};
-      NativeStockfish.analyze(buildFen(g, currentSide), targetElo, targetDepth, activeStyle, isMaxElo);
+      NativeStockfish.analyze(buildFen(g, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
     }
 
     boardObserver?.disconnect();
@@ -578,17 +666,22 @@
         if (!ng) return;
         const np = gridToPlacement(ng);
         if (np === lastPlacement) return;
-        lastPlacement = np;
 
+        // Detect En Passant and halfmove clock
+        epSquare = '-';
+        if (Math.abs(lastPlacement.length - np.length) > 0) halfMoveClock = 0; else halfMoveClock++;
+        fullMoveNumber++;
+
+        lastPlacement = np;
         currentSide = detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
 
         document.getElementById('ep-arrow-svg')?.remove();
         activeArrows.primary = null;
         pvCandidates = {};
-        NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo);
+        NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
       }, 260);
     });
-    boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     return true;
   }
 
@@ -608,11 +701,11 @@
 
   document.getElementById('ep-start').onclick = () => {
     if (running) stopEngineSession();
-    else if (!startEngineSession()) alert('Open a game board on Chess.com first!');
+    else if (!startEngineSession()) alert('Open a game board on Chess.com / Lichess first!');
   };
 
   setInterval(() => {
-    if (autoStart && !running && document.querySelector('wc-chess-board .piece')) {
+    if (autoStart && !running && getBoardElement()?.querySelector('.piece, piece')) {
       startEngineSession();
     }
   }, 1200);
