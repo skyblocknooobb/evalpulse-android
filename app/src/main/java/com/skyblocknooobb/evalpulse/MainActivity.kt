@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (url != null && url.contains("chess.com")) {
+                    if (url != null && (url.contains("chess.com") || url.contains("lichess.org"))) {
                         injectEvalPulse(view)
                     }
                 }
@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
             sendUci("uci")
             sendUci("setoption name Hash value 32")
+            sendUci("setoption name Threads value 2")
             sendUci("isready")
 
             Thread {
@@ -100,8 +101,13 @@ class MainActivity : AppCompatActivity() {
 
     inner class StockfishBridge {
         @JavascriptInterface
-        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean) {
-            sendUci("stop")
+        fun setOption(name: String, value: String) {
+            sendUci("setoption name $name value $value")
+        }
+
+        @JavascriptInterface
+        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean, isPonder: Boolean) {
+            if (!isPonder) sendUci("stop")
             val multiPv = if (style != "best") 4 else 1
             sendUci("setoption name MultiPV value $multiPv")
 
@@ -112,16 +118,18 @@ class MainActivity : AppCompatActivity() {
                 else -> 1800
             }
 
+            val goCmd = if (isPonder) "go ponder depth $depth" else "go depth $depth movetime $maxTime"
+
             if (isMaxElo || elo >= 3200 || style != "best") {
                 sendUci("setoption name UCI_LimitStrength value false")
                 sendUci("setoption name Skill Level value 20")
                 sendUci("position fen $fen")
-                sendUci("go depth $depth movetime $maxTime")
+                sendUci(goCmd)
             } else if (elo >= 1320) {
                 sendUci("setoption name UCI_LimitStrength value true")
                 sendUci("setoption name UCI_Elo value $elo")
                 sendUci("position fen $fen")
-                sendUci("go depth $depth movetime $maxTime")
+                sendUci(goCmd)
             } else {
                 val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
                 val skill = (ratio * 3f).roundToInt()
@@ -129,7 +137,7 @@ class MainActivity : AppCompatActivity() {
                 sendUci("setoption name UCI_LimitStrength value false")
                 sendUci("setoption name Skill Level value $skill")
                 sendUci("position fen $fen")
-                sendUci("go nodes $nodes")
+                sendUci(if (isPonder) "go ponder nodes $nodes" else "go nodes $nodes")
             }
         }
 
