@@ -29,17 +29,22 @@ jobs:
       - name: Create jniLibs Directory
         run: mkdir -p app/src/main/jniLibs/arm64-v8a
 
-      - name: Download Stockfish 19 Engine Binary
+      - name: Download and Extract Stockfish 19 Engine Binary
         run: |
-          echo "Downloading Stockfish 19..."
-          curl -L -f -o app/src/main/jniLibs/arm64-v8a/libstockfish19.so \
-          https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv8a
+          echo "Downloading Stockfish 19 universal Android archive..."
+          curl -L -f -o stockfish.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz
           
-          # Verify file size (Stockfish binary should be ~70MB+)
+          echo "Extracting archive..."
+          tar -xzf stockfish.tar.gz
+          
+          # Find the extracted stockfish binary and move it to jniLibs with the correct name
+          find . -name "stockfish*" -type f -executable -exec cp {} app/src/main/jniLibs/arm64-v8a/libstockfish19.so \;
+          
+          # Verify file size (Stockfish 19 binary should be ~70MB+)
           FILE_SIZE=$(stat -c%s "app/src/main/jniLibs/arm64-v8a/libstockfish19.so" 2>/dev/null || stat -f%z "app/src/main/jniLibs/arm64-v8a/libstockfish19.so")
-          echo "Downloaded engine size: $FILE_SIZE bytes"
+          echo "Extracted engine size: $FILE_SIZE bytes"
           if [ "$FILE_SIZE" -lt 1000000 ]; then
-            echo "ERROR: Downloaded engine binary is too small or missing!"
+            echo "ERROR: Stockfish engine binary is missing or too small!"
             exit 1
           fi
 
