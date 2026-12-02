@@ -162,7 +162,6 @@ class MainActivity : AppCompatActivity() {
           let manualSide = cfg.manualSide ?? 'auto';
 
           let playerColor = 'w';
-          let currentSide = 'w';
           let lastPlacement = '';
           let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
           let castlingState = { K: true, Q: true, k: true, q: true };
@@ -250,7 +249,6 @@ class MainActivity : AppCompatActivity() {
             }
             .ep-out-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
             .ep-mv { font-family: monospace; font-size: 15px; font-weight: 800; color: var(--ep-cyan); }
-            .ep-eco { font-size: 10.5px; font-weight: 700; color: var(--ep-mint); background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 5px; }
             .ep-ev { font-family: monospace; font-size: 11px; font-weight: 800; background: rgba(34,211,238,0.14); color: var(--ep-cyan); padding: 2px 6px; border-radius: 5px; }
             .ep-rs { font-size: 11px; color: #cbd5e1; line-height: 1.3; }
             .ep-th { font-size: 10px; color: #fb7185; margin-top: 3px; }
@@ -295,29 +293,28 @@ class MainActivity : AppCompatActivity() {
                 <div class="ep-field">
                   <span class="ep-lbl">Personality</span>
                   <select class="ep-sel" id="ep-style">
-                    <option value="best" ${'$'}{activeStyle==='best'?'selected':''}>Engine Best</option>
-                    <option value="human" ${'$'}{activeStyle==='human'?'selected':''}>Human Realistic</option>
-                    <option value="tal" ${'$'}{activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
-                    <option value="magnus" ${'$'}{activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
-                    <option value="fischer" ${'$'}{activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
-                    <option value="karpov" ${'$'}{activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
-                    <option value="trickster" ${'$'}{activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
-                    <option value="bullet" ${'$'}{activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
+                    <option value="best" ${activeStyle==='best'?'selected':''}>Engine Best</option>
+                    <option value="human" ${activeStyle==='human'?'selected':''}>Human Realistic</option>
+                    <option value="tal" ${activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
+                    <option value="magnus" ${activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
+                    <option value="fischer" ${activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
+                    <option value="karpov" ${activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
+                    <option value="trickster" ${activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
+                    <option value="bullet" ${activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
                   </select>
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Elo (3200=Max)</span>
-                  <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${'$'}{isMaxElo ? 3200 : targetElo}">
+                  <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${isMaxElo ? 3200 : targetElo}">
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Depth (1-30)</span>
-                  <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${'$'}{targetDepth}">
+                  <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${targetDepth}">
                 </div>
               </div>
               <div class="ep-card-out">
                 <div class="ep-out-top">
                   <span class="ep-mv" id="ep-mv">Ready</span>
-                  <span class="ep-eco" id="ep-eco">Standard Game</span>
                   <span class="ep-ev" id="ep-ev">+0.3</span>
                 </div>
                 <div class="ep-rs" id="ep-rs">Open a game on Chess.com and tap Start.</div>
@@ -328,16 +325,16 @@ class MainActivity : AppCompatActivity() {
             <div class="ep-pane" id="pane-auto">
               <div class="ep-chk-row">
                 <span>Enable Autoplay Moves</span>
-                <input type="checkbox" id="ep-autoplay" ${'$'}{autoPlay?'checked':''}>
+                <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
               </div>
               <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
                 <div class="ep-field">
                   <span class="ep-lbl">Base Delay (sec)</span>
-                  <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${'$'}{autoDelaySec}">
+                  <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${autoDelaySec}">
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Human Pacing Var %</span>
-                  <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${'$'}{humanVarPct}">
+                  <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${humanVarPct}">
                 </div>
               </div>
               <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
@@ -350,18 +347,18 @@ class MainActivity : AppCompatActivity() {
               <div class="ep-field" style="margin-bottom: 6px;">
                 <span class="ep-lbl">Manual Side Override</span>
                 <select class="ep-sel" id="ep-side">
-                  <option value="auto" ${'$'}{manualSide==='auto'?'selected':''}>Auto-Detect (Board Flip)</option>
-                  <option value="w" ${'$'}{manualSide==='w'?'selected':''}>Force White (Bottom)</option>
-                  <option value="b" ${'$'}{manualSide==='b'?'selected':''}>Force Black (Bottom)</option>
+                  <option value="auto" ${manualSide==='auto'?'selected':''}>Auto-Detect (Board Flip)</option>
+                  <option value="w" ${manualSide==='w'?'selected':''}>Force White (Bottom)</option>
+                  <option value="b" ${manualSide==='b'?'selected':''}>Force Black (Bottom)</option>
                 </select>
               </div>
               <div class="ep-chk-row">
                 <span>Auto-Start on Board Detected</span>
-                <input type="checkbox" id="ep-autostart" ${'$'}{autoStart?'checked':''}>
+                <input type="checkbox" id="ep-autostart" ${autoStart?'checked':''}>
               </div>
               <div class="ep-chk-row">
                 <span>Opponent Threat Arrow</span>
-                <input type="checkbox" id="ep-showthr" ${'$'}{showThreat?'checked':''}>
+                <input type="checkbox" id="ep-showthr" ${showThreat?'checked':''}>
               </div>
             </div>
 
@@ -389,7 +386,7 @@ class MainActivity : AppCompatActivity() {
               </div>
             </div>
 
-            <div class="ep-ftr">Original by SaverinOnRails &amp; ferdianhafid · Modified by Gemini &amp; Skyblocknooobb</div>
+            <div class="ep-ftr">Original by SaverinOnRails &amp; ferdianhafid · Modified by Skyblocknooobb</div>
           `;
           document.body.appendChild(wrap);
 
@@ -444,10 +441,14 @@ class MainActivity : AppCompatActivity() {
           document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
           document.getElementById('ep-side').onchange = e => { manualSide = e.target.value; saveCfg(); };
 
+          function getBoardElement() {
+            return document.querySelector('wc-chess-board') || document.querySelector('.board');
+          }
+
           function executeAutoPlayMove(uci) {
             clearTimeout(autoPlayTimer);
             if (!autoPlay || !running || !uci || uci.length < 4) return;
-            const board = document.querySelector('wc-chess-board');
+            const board = getBoardElement();
             if (!board) return;
 
             const jitter = 1 + ((Math.random() * 2 - 1) * (humanVarPct / 100));
@@ -479,7 +480,7 @@ class MainActivity : AppCompatActivity() {
                 fire('pointerup', x2, y2);
                 if (uci.length === 5) {
                   setTimeout(() => {
-                    const promo = document.querySelector(`.promotion-piece.${'$'}{playerColor}${'$'}{uci[4]}`);
+                    const promo = document.querySelector(`.promotion-piece.${playerColor}${uci[4]}`);
                     promo?.click();
                   }, 140);
                 }
@@ -488,7 +489,7 @@ class MainActivity : AppCompatActivity() {
           }
 
           function getBoardGrid() {
-            const board = document.querySelector('wc-chess-board');
+            const board = getBoardElement();
             if (!board || board.querySelector('.dragging')) return null;
             const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
             let wk = 0, bk = 0, total = 0;
@@ -525,22 +526,6 @@ class MainActivity : AppCompatActivity() {
             }).join('/');
           }
 
-          function detectOpeningName(fen) {
-            const p = fen.split(' ')[0];
-            if (p === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') return 'Starting Position';
-            if (p.startsWith('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'King’s Pawn Opening';
-            if (p.startsWith('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR')) return 'Queen’s Pawn Opening';
-            if (p.startsWith('rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR')) return 'English Opening';
-            if (p.startsWith('rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R')) return 'Reti Opening';
-            if (p.includes('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Open Game';
-            if (p.includes('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPN/RNBQKBNR') || p.includes('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Sicilian Defense';
-            if (p.includes('rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'French Defense';
-            if (p.includes('rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Caro-Kann Defense';
-            if (p.includes('rnbqkbnr/pppppp1p/6p1/8/4P3/8/PPPP1PPP/RNBQKBNR')) return 'Modern Defense';
-            if (p.includes('rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR')) return 'Closed Game';
-            return 'Custom / Active Game';
-          }
-
           function buildFen(grid, side) {
             if (grid[7][4] !== 'K') { castlingState.K = false; castlingState.Q = false; }
             if (grid[7][7] !== 'R') castlingState.K = false;
@@ -553,7 +538,7 @@ class MainActivity : AppCompatActivity() {
             if (castlingState.Q) c += 'Q';
             if (castlingState.k) c += 'k';
             if (castlingState.q) c += 'q';
-            return `${'$'}{gridToPlacement(grid)} ${'$'}{side} ${'$'}{c || '-'} - 0 1`;
+            return `${gridToPlacement(grid)} ${side} ${c || '-'} - 0 1`;
           }
 
           function pickPersonalityMove(list, grid) {
@@ -608,7 +593,7 @@ class MainActivity : AppCompatActivity() {
           function drawArrows(primary, engineTop, threat, flipped) {
             document.getElementById('ep-arrow-svg')?.remove();
             activeArrows = { primary, engineTop, threat, flipped };
-            const board = document.querySelector('wc-chess-board');
+            const board = getBoardElement();
             if (!board || !primary) return;
 
             const svgNS = 'http://www.w3.org/2000/svg';
@@ -636,7 +621,7 @@ class MainActivity : AppCompatActivity() {
               l.setAttribute('stroke', color); l.setAttribute('stroke-width', w);
               l.setAttribute('stroke-linecap', 'round');
               if (dash) l.setAttribute('stroke-dasharray', '16 14');
-              l.setAttribute('marker-end', `url(#${'$'}{mid})`);
+              l.setAttribute('marker-end', `url(#${mid})`);
               svg.appendChild(l);
             }
 
@@ -663,33 +648,38 @@ class MainActivity : AppCompatActivity() {
               pvCandidates = {};
               if (!list.length) return;
               const top = list[0];
-              const whiteCp = currentSide === 'b' ? -top.cp : top.cp;
+              const g = getBoardGrid();
+              if (!g) return;
 
-              const evStr = top.mate !== null ? `M${'$'}{Math.abs(top.mate)}` : (whiteCp > 0 ? `+${'$'}{(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
+              const activeFen = buildFen(g, playerColor);
+              const sideToMove = activeFen.split(' ')[1];
+              const whiteCp = sideToMove === 'b' ? -top.cp : top.cp;
+
+              const evStr = top.mate !== null ? `M${Math.abs(top.mate)}` : (whiteCp > 0 ? `+${(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
               document.getElementById('ep-ev').textContent = evStr;
 
-              if (currentSide === playerColor) {
-                const g = getBoardGrid();
+              if (sideToMove === playerColor) {
                 const picked = pickPersonalityMove(list, g);
                 const chosen = picked.cand;
-                const mvText = `${'$'}{chosen.move.slice(0,2)} → ${'$'}{chosen.move.slice(2,4)}`;
+                const mvText = `${chosen.move.slice(0,2)} → ${chosen.move.slice(2,4)}`;
                 document.getElementById('ep-mv').textContent = mvText;
-                document.getElementById('ep-pill-txt').textContent = `${'$'}{mvText} (${'$'}{evStr})`;
-                document.getElementById('ep-rs').textContent = `${'$'}{picked.note} · ${'$'}{chosen.move}`;
-                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${'$'}{chosen.reply.slice(0,2)} → ${'$'}{chosen.reply.slice(2,4)}` : '';
+                document.getElementById('ep-pill-txt').textContent = `${mvText} (${evStr})`;
+                document.getElementById('ep-rs').textContent = `${picked.note} · ${chosen.move}`;
+                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}` : '';
                 drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
                 executeAutoPlayMove(chosen.move);
               } else {
                 document.getElementById('ep-mv').textContent = 'Opponent turn';
-                document.getElementById('ep-pill-txt').textContent = `Opp (${'$'}{evStr})`;
+                document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
                 document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
                 document.getElementById('ep-th').textContent = '';
+                drawArrows(top.move, null, null, playerColor === 'b');
               }
             }
           };
 
           function startEngineSession() {
-            const board = document.querySelector('wc-chess-board');
+            const board = getBoardElement();
             if (!board) return false;
             running = true;
             const btn = document.getElementById('ep-start');
@@ -705,9 +695,7 @@ class MainActivity : AppCompatActivity() {
             const g = getBoardGrid();
             if (g) {
               lastPlacement = gridToPlacement(g);
-              const fen = buildFen(g, 'w');
-              document.getElementById('ep-eco').textContent = detectOpeningName(fen);
-              currentSide = board.classList.contains('flipped') ? 'b' : 'w';
+              const fen = buildFen(g, playerColor);
               pvCandidates = {};
               NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo);
             }
@@ -725,10 +713,7 @@ class MainActivity : AppCompatActivity() {
                 if (np === lastPlacement) return;
                 lastPlacement = np;
 
-                const fen = buildFen(ng, currentSide);
-                document.getElementById('ep-eco').textContent = detectOpeningName(fen);
-                currentSide = currentSide === 'w' ? 'b' : 'w';
-
+                const fen = buildFen(ng, playerColor);
                 document.getElementById('ep-arrow-svg')?.remove();
                 activeArrows.primary = null;
                 pvCandidates = {};
@@ -759,7 +744,7 @@ class MainActivity : AppCompatActivity() {
           };
 
           setInterval(() => {
-            if (autoStart && !running && document.querySelector('wc-chess-board .piece')) {
+            if (autoStart && !running && getBoardElement()?.querySelector('.piece')) {
               startEngineSession();
             }
           }, 1200);
