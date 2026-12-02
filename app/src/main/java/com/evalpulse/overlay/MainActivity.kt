@@ -293,23 +293,23 @@ class MainActivity : AppCompatActivity() {
                 <div class="ep-field">
                   <span class="ep-lbl">Personality</span>
                   <select class="ep-sel" id="ep-style">
-                    <option value="best" ${activeStyle==='best'?'selected':''}>Engine Best</option>
-                    <option value="human" ${activeStyle==='human'?'selected':''}>Human Realistic</option>
-                    <option value="tal" ${activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
-                    <option value="magnus" ${activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
-                    <option value="fischer" ${activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
-                    <option value="karpov" ${activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
-                    <option value="trickster" ${activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
-                    <option value="bullet" ${activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
+                    <option value="best" \${activeStyle==='best'?'selected':''}>Engine Best</option>
+                    <option value="human" \${activeStyle==='human'?'selected':''}>Human Realistic</option>
+                    <option value="tal" \${activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
+                    <option value="magnus" \${activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
+                    <option value="fischer" \${activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
+                    <option value="karpov" \${activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
+                    <option value="trickster" \${activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
+                    <option value="bullet" \${activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
                   </select>
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Elo (3200=Max)</span>
-                  <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${isMaxElo ? 3200 : targetElo}">
+                  <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="\${isMaxElo ? 3200 : targetElo}">
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Depth (1-30)</span>
-                  <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${targetDepth}">
+                  <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="\${targetDepth}">
                 </div>
               </div>
               <div class="ep-card-out">
@@ -325,16 +325,16 @@ class MainActivity : AppCompatActivity() {
             <div class="ep-pane" id="pane-auto">
               <div class="ep-chk-row">
                 <span>Enable Autoplay Moves</span>
-                <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
+                <input type="checkbox" id="ep-autoplay" \${autoPlay?'checked':''}>
               </div>
               <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
                 <div class="ep-field">
                   <span class="ep-lbl">Base Delay (sec)</span>
-                  <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${autoDelaySec}">
+                  <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="\${autoDelaySec}">
                 </div>
                 <div class="ep-field">
                   <span class="ep-lbl">Human Pacing Var %</span>
-                  <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${humanVarPct}">
+                  <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="\${humanVarPct}">
                 </div>
               </div>
               <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
@@ -347,18 +347,18 @@ class MainActivity : AppCompatActivity() {
               <div class="ep-field" style="margin-bottom: 6px;">
                 <span class="ep-lbl">Manual Side Override</span>
                 <select class="ep-sel" id="ep-side">
-                  <option value="auto" ${manualSide==='auto'?'selected':''}>Auto-Detect (Board Flip)</option>
-                  <option value="w" ${manualSide==='w'?'selected':''}>Force White (Bottom)</option>
-                  <option value="b" ${manualSide==='b'?'selected':''}>Force Black (Bottom)</option>
+                  <option value="auto" \${manualSide==='auto'?'selected':''}>Auto-Detect (Board Flip)</option>
+                  <option value="w" \${manualSide==='w'?'selected':''}>Force White (Bottom)</option>
+                  <option value="b" \${manualSide==='b'?'selected':''}>Force Black (Bottom)</option>
                 </select>
               </div>
               <div class="ep-chk-row">
                 <span>Auto-Start on Board Detected</span>
-                <input type="checkbox" id="ep-autostart" ${autoStart?'checked':''}>
+                <input type="checkbox" id="ep-autostart" \${autoStart?'checked':''}>
               </div>
               <div class="ep-chk-row">
                 <span>Opponent Threat Arrow</span>
-                <input type="checkbox" id="ep-showthr" ${showThreat?'checked':''}>
+                <input type="checkbox" id="ep-showthr" \${showThreat?'checked':''}>
               </div>
             </div>
 
@@ -480,7 +480,7 @@ class MainActivity : AppCompatActivity() {
                 fire('pointerup', x2, y2);
                 if (uci.length === 5) {
                   setTimeout(() => {
-                    const promo = document.querySelector(`.promotion-piece.${playerColor}${uci[4]}`);
+                    const promo = document.querySelector(`.promotion-piece.\${playerColor}\${uci[4]}`);
                     promo?.click();
                   }, 140);
                 }
@@ -538,7 +538,7 @@ class MainActivity : AppCompatActivity() {
             if (castlingState.Q) c += 'Q';
             if (castlingState.k) c += 'k';
             if (castlingState.q) c += 'q';
-            return `${gridToPlacement(grid)} ${side} ${c || '-'} - 0 1`;
+            return `\${gridToPlacement(grid)} \${side} \${c || '-'} - 0 1`;
           }
 
           function pickPersonalityMove(list, grid) {
@@ -621,7 +621,7 @@ class MainActivity : AppCompatActivity() {
               l.setAttribute('stroke', color); l.setAttribute('stroke-width', w);
               l.setAttribute('stroke-linecap', 'round');
               if (dash) l.setAttribute('stroke-dasharray', '16 14');
-              l.setAttribute('marker-end', `url(#${mid})`);
+              l.setAttribute('marker-end', `url(#\${mid})`);
               svg.appendChild(l);
             }
 
@@ -655,22 +655,22 @@ class MainActivity : AppCompatActivity() {
               const sideToMove = activeFen.split(' ')[1];
               const whiteCp = sideToMove === 'b' ? -top.cp : top.cp;
 
-              const evStr = top.mate !== null ? `M${Math.abs(top.mate)}` : (whiteCp > 0 ? `+${(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
+              const evStr = top.mate !== null ? `M\${Math.abs(top.mate)}` : (whiteCp > 0 ? `+\${(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
               document.getElementById('ep-ev').textContent = evStr;
 
               if (sideToMove === playerColor) {
                 const picked = pickPersonalityMove(list, g);
                 const chosen = picked.cand;
-                const mvText = `${chosen.move.slice(0,2)} → ${chosen.move.slice(2,4)}`;
+                const mvText = `\${chosen.move.slice(0,2)} → \${chosen.move.slice(2,4)}`;
                 document.getElementById('ep-mv').textContent = mvText;
-                document.getElementById('ep-pill-txt').textContent = `${mvText} (${evStr})`;
-                document.getElementById('ep-rs').textContent = `${picked.note} · ${chosen.move}`;
-                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}` : '';
+                document.getElementById('ep-pill-txt').textContent = `\${mvText} (\${evStr})`;
+                document.getElementById('ep-rs').textContent = `\${picked.note} · \${chosen.move}`;
+                document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: \${chosen.reply.slice(0,2)} → \${chosen.reply.slice(2,4)}` : '';
                 drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
                 executeAutoPlayMove(chosen.move);
               } else {
                 document.getElementById('ep-mv').textContent = 'Opponent turn';
-                document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
+                document.getElementById('ep-pill-txt').textContent = `Opp (\${evStr})`;
                 document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
                 document.getElementById('ep-th').textContent = '';
                 drawArrows(top.move, null, null, playerColor === 'b');
