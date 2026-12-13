@@ -503,13 +503,7 @@
         document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
         document.getElementById('ep-th').textContent = '';
 
-        if (predictedReply) {
-          const g = getBoardGrid();
-          if (g) {
-            const fen = buildFen(g, currentSide);
-            NativeStockfish.analyze(fen, targetDepth);
-          }
-        }
+        // Do not recursively restart the engine after bestmove; the next board mutation starts the next search.
       }
     }
   };
