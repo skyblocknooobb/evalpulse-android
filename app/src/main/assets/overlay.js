@@ -21,6 +21,8 @@
     castling: { K: true, Q: true, k: true, q: true },
     previousGrid: null,
     pv: {},
+    latestDepth: 0,
+    latestNodes: 0,
     observer: null,
     debounce: null,
     analysisTimer: null,
@@ -277,13 +279,16 @@
           cp: cpMatch ? Number(cpMatch[1]) : (mateMatch ? Math.sign(Number(mateMatch[1])) * 10000 : 0),
           mate: mateMatch ? Number(mateMatch[1]) : null
         };
-        const depth = Number((line.match(/\bdepth (\d+)/) || [])[1] || 0);
-        const nodes = Number((line.match(/\bnodes (\d+)/) || [])[1] || 0);
-        renderEvaluation(state.pv[1] || state.pv[multipv], depth, nodes);
+        state.latestDepth = Number((line.match(/\bdepth (\d+)/) || [])[1] || state.latestDepth);
+        state.latestNodes = Number((line.match(/\bnodes (\d+)/) || [])[1] || state.latestNodes);
+        renderEvaluation(state.pv[1] || state.pv[multipv], state.latestDepth, state.latestNodes);
       }
     } else if (line.startsWith('bestmove')) {
-      if (state.pv[1]) setStatus('Analysis complete · Best line ready', false);
-      else setStatus('Search complete · No principal variation returned', false);
+      const bestMove = line.match(/^bestmove ([a-h][1-8][a-h][1-8][qrbn]?)/);
+      if (state.pv[1]) {
+        if (bestMove) renderEvaluation({ ...state.pv[1], move: bestMove[1] }, state.latestDepth, state.latestNodes);
+        setStatus('Analysis complete · Engine move ready', false);
+      } else setStatus('Search complete · No principal variation returned', false);
     }
   };
 
@@ -291,6 +296,8 @@
     if (!state.running || !supportedContext()) return;
     const fen = makeFen(grid);
     state.pv = {};
+    state.latestDepth = 0;
+    state.latestNodes = 0;
     setStatus('Stockfish is analyzing the current position…', true);
     try {
       NativeStockfish.analyze(fen, state.elo, state.depth, state.threads, state.hash);
