@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private var sfProcess: java.lang.Process? = null
     private var sfWriter: BufferedWriter? = null
     private var sfReader: BufferedReader? = null
+    private val engineLock = Any()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,10 +93,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendUci(cmd: String) {
-        try {
-            sfWriter?.write("$cmd\n")
-            sfWriter?.flush()
-        } catch (_: Exception) {}
+        synchronized(engineLock) {
+            try {
+                sfWriter?.write("$cmd\n")
+                sfWriter?.flush()
+            } catch (_: Exception) {}
+        }
     }
 
     inner class StockfishBridge {
