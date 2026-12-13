@@ -23,6 +23,7 @@
     pv: {},
     observer: null,
     debounce: null,
+    analysisTimer: null,
     primary: null,
     threat: null
   };
@@ -332,6 +333,7 @@
   function stopAnalysis() {
     state.running = false;
     clearTimeout(state.debounce);
+    clearTimeout(state.analysisTimer);
     state.observer?.disconnect();
     state.observer = null;
     try { NativeStockfish.stop(); } catch (_) {}
@@ -349,23 +351,30 @@
     hud.querySelectorAll('.ep-tab').forEach(button => button.setAttribute('aria-selected', String(button === tab)));
     ['analysis', 'settings', 'about'].forEach(name => { $('ep-' + name).hidden = name !== tab.dataset.pane; });
   }));
+  function queueSettingsAnalysis() {
+    clearTimeout(state.analysisTimer);
+    state.analysisTimer = setTimeout(() => {
+      const grid = readBoard();
+      if (state.running && grid) analyzeCurrent(grid);
+    }, 220);
+  }
   $('ep-elo').addEventListener('input', event => {
     state.elo = Number(event.target.value);
     $('ep-elo-value').textContent = state.elo === 3200 ? 'Max' : String(state.elo);
     save();
-    if (state.running) analyzeCurrent(readBoard());
+    if (state.running) queueSettingsAnalysis();
   });
   $('ep-depth').addEventListener('input', event => {
     state.depth = Number(event.target.value);
     $('ep-depth-value').textContent = String(state.depth);
     save();
-    if (state.running) analyzeCurrent(readBoard());
+    if (state.running) queueSettingsAnalysis();
   });
   $('ep-threads').value = String(state.threads);
   $('ep-hash').value = String(state.hash);
   $('ep-threat').checked = state.showThreat;
-  $('ep-threads').addEventListener('change', event => { state.threads = Number(event.target.value); save(); if (state.running) analyzeCurrent(readBoard()); });
-  $('ep-hash').addEventListener('change', event => { state.hash = Number(event.target.value); save(); if (state.running) analyzeCurrent(readBoard()); });
+  $('ep-threads').addEventListener('change', event => { state.threads = Number(event.target.value); save(); if (state.running) queueSettingsAnalysis(); });
+  $('ep-hash').addEventListener('change', event => { state.hash = Number(event.target.value); save(); if (state.running) queueSettingsAnalysis(); });
   $('ep-threat').addEventListener('change', event => { state.showThreat = event.target.checked; save(); if (!state.showThreat) document.getElementById('ep-arrow-svg')?.remove(); else if (state.primary) drawArrow(state.primary); });
 
   $('ep-copyfen').addEventListener('click', async () => {
