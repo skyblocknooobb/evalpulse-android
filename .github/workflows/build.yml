@@ -60,6 +60,9 @@ jobs:
       - name: Validate overlay JavaScript
         run: node --check app/src/main/assets/overlay.js
 
+      - name: Run source checks
+        run: node tools/check-overlay.mjs
+
       - name: Build Signed Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
