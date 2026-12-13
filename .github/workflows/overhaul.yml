@@ -29,6 +29,10 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Verify Gradle version
+        run: gradle --version
       - name: Download Stockfish 19 ARM64
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a
@@ -38,7 +42,7 @@ jobs:
           test -s app/src/main/jniLibs/arm64-v8a/libstockfish19.so
       - name: Build debug APK
         run: |
-          if [ -f ./gradlew ]; then chmod +x ./gradlew && ./gradlew assembleDebug; else gradle assembleDebug; fi
+          gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: EvalPulse-v3-debug
