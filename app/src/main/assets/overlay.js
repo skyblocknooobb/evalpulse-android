@@ -249,7 +249,17 @@
   document.getElementById('ep-analyze-fen').onclick = () => {
     const fen = document.getElementById('ep-fen-input').value.trim();
     const fields = fen.split(/\\s+/);
-    if (fields.length !== 6 || !['w','b'].includes(fields[1])) {
+    const ranks = fields[0]?.split('/') || [];
+    const validPlacement = ranks.length === 8 && ranks.every(rank => {
+      let squares = 0;
+      for (const ch of rank) {
+        if (ch >= '1' && ch <= '8') squares += Number(ch);
+        else if ('prnbqkPRNBQK'.includes(ch)) squares++;
+        else return false;
+      }
+      return squares === 8;
+    });
+    if (fields.length !== 6 || !['w','b'].includes(fields[1]) || !validPlacement) {
       alert('Enter a valid six-field FEN position.');
       return;
     }
@@ -496,7 +506,7 @@
         document.getElementById('ep-pill-txt').textContent = `${mvText} (${evStr})`;
         document.getElementById('ep-rs').textContent = `${picked.note} · ${chosen.move}`;
         document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}` : '';
-        drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
+        drawArrows(chosen.move, list[1]?.move || null, chosen.reply, playerColor === 'b');
       } else {
         document.getElementById('ep-mv').textContent = 'Opponent turn';
         document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
