@@ -36,7 +36,7 @@ Requirements: JDK 17 and Android SDK (compile SDK 34, minimum Android API 26).
 The GitHub Actions workflow downloads the official Stockfish 19 Android ARM64 archive, packages it as `libstockfish19.so`, validates the overlay JavaScript syntax, and builds the APK.
 
 ```bash
-./gradlew assembleDebug
+gradle assembleDebug
 ```
 
 For a signed release build, configure the repository secrets used by the workflow: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
