@@ -149,6 +149,11 @@
           <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${targetDepth}">
         </div>
       </div>
+      <div class="ep-field" style="margin-bottom:8px;">
+        <span class="ep-lbl">Offline FEN Analysis</span>
+        <input type="text" class="ep-inp" id="ep-fen-input" placeholder="Paste a six-field FEN position">
+      </div>
+      <button class="ep-cta" id="ep-analyze-fen">Analyze FEN Locally</button>
       <div class="ep-card-out">
         <div class="ep-out-top">
           <span class="ep-mv" id="ep-mv">Ready</span>
@@ -241,6 +246,24 @@
     e.target.value = targetDepth; saveCfg();
   };
   document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
+  document.getElementById('ep-analyze-fen').onclick = () => {
+    const fen = document.getElementById('ep-fen-input').value.trim();
+    const fields = fen.split(/\\s+/);
+    if (fields.length !== 6 || !['w','b'].includes(fields[1])) {
+      alert('Enter a valid six-field FEN position.');
+      return;
+    }
+    boardObserver?.disconnect();
+    running = true;
+    currentSide = fields[1];
+    playerColor = fields[1];
+    pvCandidates = {};
+    document.getElementById('ep-mv').textContent = 'Analyzing FEN…';
+    document.getElementById('ep-rs').textContent = 'Running local Stockfish analysis; no board connection is required.';
+    document.getElementById('ep-start').textContent = '■ Stop Analysis';
+    document.getElementById('ep-start').classList.add('stop');
+    NativeStockfish.analyze(fen, targetDepth);
+  };
   document.getElementById('ep-threads').onchange = e => {
     engineThreads = parseInt(e.target.value, 10);
     saveCfg();
