@@ -129,10 +129,19 @@ class MainActivity : AppCompatActivity() {
             sendUci("stop")
             sendUci("setoption name Threads value " + threads.coerceIn(1, 4))
             sendUci("setoption name Hash value " + hashMb.coerceIn(16, 128))
-            if (safeElo >= 3200) sendUci("setoption name UCI_LimitStrength value false")
-            else {
+            if (safeElo >= 3200) {
+                sendUci("setoption name UCI_LimitStrength value false")
+                sendUci("setoption name Skill Level value 20")
+            } else if (safeElo >= 1320) {
                 sendUci("setoption name UCI_LimitStrength value true")
                 sendUci("setoption name UCI_Elo value $safeElo")
+            } else {
+                // Stockfish's UCI_Elo option starts at 1320; retain the legacy
+                // Skill Level approximation for the lower end of the Elo slider.
+                val ratio = (safeElo - 800f) / (1320f - 800f)
+                val skill = (ratio * 3f).toInt().coerceIn(0, 3)
+                sendUci("setoption name UCI_LimitStrength value false")
+                sendUci("setoption name Skill Level value $skill")
             }
             sendUci("position fen $fen")
             sendUci("go depth " + depth.coerceIn(1, 30))
