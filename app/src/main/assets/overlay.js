@@ -217,7 +217,7 @@
   function drawArrow(move) {
     document.getElementById('ep-arrow-svg')?.remove();
     state.primary = move;
-    if (!move) return;
+    if (!move || !state.showThreat) return;
     const board = boardElement();
     if (!board) return;
     const ns = 'http://www.w3.org/2000/svg';
@@ -401,12 +401,18 @@
   header.addEventListener('pointerup', () => { drag.active = false; });
   header.addEventListener('pointercancel', () => { drag.active = false; });
 
-  if (!supportedContext()) {
-    $('ep-context-warning').hidden = false;
-    $('ep-start').disabled = true;
-    $('ep-start').style.opacity = '.55';
-    setStatus('Human-game pages are not supported for engine assistance', false);
-  } else {
-    setStatus('Ready · Start analysis when the board is loaded', false);
+  let previousContext = supportedContext();
+  function syncPageContext() {
+    const allowed = supportedContext();
+    if (allowed === previousContext) return;
+    previousContext = allowed;
+    if (!allowed && state.running) stopAnalysis();
+    $('ep-context-warning').hidden = allowed;
+    $('ep-start').disabled = !allowed;
+    $('ep-start').style.opacity = allowed ? '1' : '.55';
+    setStatus(allowed ? 'Ready · Start analysis when the board is loaded' : 'Human-game pages are not supported for engine assistance', false);
   }
+  syncPageContext();
+  window.addEventListener('popstate', syncPageContext);
+  window.setInterval(syncPageContext, 900);
 })();
