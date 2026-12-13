@@ -9,14 +9,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
@@ -24,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private var sfProcess: java.lang.Process? = null
     private var sfWriter: BufferedWriter? = null
     private var sfReader: BufferedReader? = null
+    private val engineLock = Any()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (url != null && (url.contains("chess.com") || url.contains("lichess.org"))) {
+                    if (url != null && url.contains("chess.com")) {
                         injectEvalPulse(view)
                     }
                 }
@@ -82,9 +82,9 @@ class MainActivity : AppCompatActivity() {
                 try {
                     while (true) {
                         val line = sfReader?.readLine() ?: break
-                        val escaped = line.replace("\\", "\\\\").replace("'", "\\'")
+                        val safeLine = JSONObject.quote(line)
                         runOnUiThread {
-                            webView.evaluateJavascript("window.onNativeSfLine && window.onNativeSfLine('$escaped');", null)
+                            if (::webView.isInitialized) webView.evaluateJavascript("window.onNativeSfLine && window.onNativeSfLine($safeLine);", null)
                         }
                     }
                 } catch (_: Exception) {}
@@ -93,52 +93,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendUci(cmd: String) {
-        try {
-            sfWriter?.write("$cmd\n")
-            sfWriter?.flush()
-        } catch (_: Exception) {}
+        synchronized(engineLock) {
+            try {
+                sfWriter?.write("$cmd\n")
+                sfWriter?.flush()
+            } catch (_: Exception) {}
+        }
     }
 
     inner class StockfishBridge {
         @JavascriptInterface
         fun setOption(name: String, value: String) {
-            sendUci("setoption name $name value $value")
+            if (name !in setOf("Threads", "Hash")) return
+            val number = value.toIntOrNull() ?: return
+            val allowed = if (name == "Threads") setOf(1, 2, 4) else setOf(16, 32, 64, 128)
+            if (number in allowed) sendUci("setoption name $name value $number")
         }
 
         @JavascriptInterface
-        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean, isPonder: Boolean) {
-            if (!isPonder) sendUci("stop")
-            val multiPv = if (style != "best") 4 else 1
-            sendUci("setoption name MultiPV value $multiPv")
+        fun analyze(fen: String, depth: Int) {
+            if (!isValidFen(fen)) return
+            sendUci("stop")
+            sendUci("setoption name UCI_LimitStrength value false")
+            sendUci("setoption name Skill Level value 20")
+            sendUci("setoption name MultiPV value 3")
+            sendUci("position fen $fen")
+            sendUci("go depth ${depth.coerceIn(1, 30)}")
+        }
 
-            val maxTime = when {
-                depth <= 10 -> 180
-                depth <= 18 -> 420
-                depth <= 24 -> 900
-                else -> 1800
+        private fun isValidFen(fen: String): Boolean {
+            if (fen.length > 120 || fen.any { it.isISOControl() }) return false
+            val fields = fen.trim().split(Regex("\\s+"))
+            if (fields.size != 6 || fields[1] !in setOf("w", "b")) return false
+            val ranks = fields[0].split("/")
+            if (ranks.size != 8) return false
+            for (rank in ranks) {
+                var files = 0
+                for (ch in rank) {
+                    if (ch in '1'..'8') files += ch.digitToInt()
+                    else if (ch in "prnbqkPRNBQK") files++
+                    else return false
+                }
+                if (files != 8) return false
             }
-
-            val goCmd = if (isPonder) "go ponder depth $depth" else "go depth $depth movetime $maxTime"
-
-            if (isMaxElo || elo >= 3200 || style != "best") {
-                sendUci("setoption name UCI_LimitStrength value false")
-                sendUci("setoption name Skill Level value 20")
-                sendUci("position fen $fen")
-                sendUci(goCmd)
-            } else if (elo >= 1320) {
-                sendUci("setoption name UCI_LimitStrength value true")
-                sendUci("setoption name UCI_Elo value $elo")
-                sendUci("position fen $fen")
-                sendUci(goCmd)
-            } else {
-                val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
-                val skill = (ratio * 3f).roundToInt()
-                val nodes = (50 + ratio.pow(2) * 1200).roundToInt()
-                sendUci("setoption name UCI_LimitStrength value false")
-                sendUci("setoption name Skill Level value $skill")
-                sendUci("position fen $fen")
-                sendUci(if (isPonder) "go ponder nodes $nodes" else "go nodes $nodes")
-            }
+            if (fields[2] != "-" && !fields[2].all { it in "KQkq" }) return false
+            if (fields[3] != "-" && !Regex("^[a-h][36]$").matches(fields[3])) return false
+            return fields[4].toIntOrNull()?.let { it >= 0 } == true &&
+                fields[5].toIntOrNull()?.let { it >= 1 } == true
         }
 
         @JavascriptInterface
@@ -157,6 +158,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        sendUci("stop")
+        sendUci("quit")
+        try { sfWriter?.close() } catch (_: Exception) {}
+        try { sfReader?.close() } catch (_: Exception) {}
         sfProcess?.destroy()
         super.onDestroy()
     }
