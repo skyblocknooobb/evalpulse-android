@@ -1,96 +1,57 @@
 # EvalPulse
 
-A streamlined, 100% open-source Android chess companion app (`com.skyblocknooobb.evalpulse`), powered by an embedded local ARM64 **Stockfish 19** engine (`libstockfish19.so`), compiled directly via CI workflow. Built as a technical experiment and local analysis tool, **EvalPulse** overlays Chess.com and Lichess with a minimalist HUD, ECO opening recognition, last-move tracking, 8 distinct engine personalities, background pondering, and configurable move playback.
+**Local Stockfish analysis for Chess.com on Android.** EvalPulse wraps Chess.com in a WebView, adds a live evaluation HUD on bot games and the analysis board, and includes an offline analysis board for any FEN or PGN. The engine runs on your device; nothing is sent to an analysis server.
 
-> [!WARNING]
-> **Disclaimer & Boundary:** Let's be direct—given its overlay HUD, personality mimicry, and human-paced move playback, this tool can and likely will be used to cheat in live games. **In no way do I condone cheating.** This project was built purely as an open-source technical experiment and local analysis tool. Using real-time engine assistance in games against human opponents violates platform Terms of Service and will result in an account ban. You assume full responsibility for how you use this software. **The author does not provide support for use in live games, and issues opened about bans or account flags will be closed.**
-
----
-
-## Preview
-
-| Board & HUD Overlay | Engine Analysis |
-| :---: | :---: |
-| ![Board Overview](assets/board.jpg) | ![Analysis HUD](assets/analyze.jpg) |
-
-| Autoplay & Pacing | Config |
-| :---: | :---: |
-| ![Autoplay Settings](assets/autoplay.jpg) | ![Config Tab](assets/config.jpg) |
-
----
+> [!IMPORTANT]
+> Live analysis only runs on **bot games, the analysis board (including game review) and practice**. It pauses on games against human opponents, where engine assistance violates Chess.com's rules. EvalPulse is open source and anyone can fork it, but this project does not support, and will not accept changes for, using an engine in games against people.
 
 ## Features
 
-* **🔓 100% Open-Source & Local Execution:** The engine runs natively on-device via JNI (`arm64-v8a`), with the build process fully reproducible from `.github/workflows/build.yml`. All board evaluations happen locally with zero external engine queries or third-party server traffic.
-* **🌐 Cross-Platform Lichess & Chess.com Support:** Features a dual-platform DOM observer supporting both Chess.com (`wc-chess-board`) and Lichess (`cg-board`), complete with custom coordinate mapping and piece rendering scrapers.
-* **💾 Persistent Local Settings:** All user preferences—including thread allocation, hash size, custom Elo, depth, active playstyles, and pacing toggles—are saved locally and persist across typical app restarts.
-* **🧠 8 Distinct Personalities:** Tailor move selection and style (full descriptions available inside the in-app **About** tab):
-  * **Engine Best**
-  * **Human Realistic**
-  * **Mikhail Tal**
-  * **Magnus Positional**
-  * **Bobby Fischer**
-  * **Anatoly Karpov**
-  * **Trickster / Trap**
-  * **Speed / Bullet**
-* **⚡ UCI Background Pondering:** Keeps Stockfish calculating in the background during the opponent's turn using the predicted reply (`go ponder`), so expected responses render instantly. If the opponent plays a different move, the engine restarts its search — occasionally making some turns slower than others.
-* **⏱️ Adjustable Autoplay, Move Playback & Clock-Aware Pacing:** Built-in autoplay and move playback featuring configurable base delays, human-like timing variance, and automatic clock scaling.
-* **🤖 Time-Pressure Behavior (Bot Games):** When playing against Chess.com or Lichess bots, simulates human clock behavior so the game feels natural rather than engine-perfect:
-  * **Under 2 minutes:** ~40% faster move delivery with a small, realistic error window.
-  * **Under 1 minute (Panic Scramble):** Rapid moves with human-like jitter and occasional time-scramble inaccuracies.
-  * *Intended for bot games and offline analysis. It is not designed for, and should not be used in, games against human opponents.*
-* **🎯 Accurate FEN & State Tracking:** Full FEN generation incorporating true En Passant target squares (`e3`, `d6`, etc.), halfmove clocks, and castling rights tracking.
-* **📖 ECO Opening Recognition & Last-Move Tracking:** Real-time opening detection and accurate highlight tracking for the opponent's last played move.
-* **📏 Elo & Depth Scaling:** Calibrate search depth (`1`–`30`) and target Elo (`800`–`3200 = MAX`).
-* **🎨 Minimalist Overlay HUD:** Clutter-free board overlay rendered directly inside the WebView with crisp SVG best-move arrows, evaluation readouts, and opponent threat indicators.
+* **Live analysis** on Chess.com: evaluation bar, score from White's point of view, 1–3 engine lines in standard notation, depth and speed, best-move arrow and optional expected-reply arrow.
+* **Correct position tracking.** Moves on the board are matched against a built-in legal-move generator, so FENs carry the true side to move, castling rights, en passant square and move counters. Checkmate and stalemate are detected without bothering the engine.
+* **Never shows stale results.** A UCI session layer drops all output from a superseded search before starting the next one.
+* **Opening names** (ECO) from the Lichess opening dataset (CC0), looked up locally.
+* **Offline analysis board.** Paste a FEN or PGN, step through moves, see live evaluation, and run a full-game review with an evaluation graph and move classification (inaccuracy ≥10 %, mistake ≥20 %, blunder ≥30 % win-chance loss, Lichess-style thresholds).
+* **Settings** for depth (6–30), lines, threads, hash and arrows, saved between launches.
+* **Local engine:** Stockfish 19 for `arm64-v8a`, bundled by the release workflow.
 
----
+## Install
 
-## Download & Installation (Android)
+Download the latest APK from [Releases](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) and install it (allow unknown sources if prompted). If an older debug build is installed, uninstall it first. EvalPulse needs only the `INTERNET` permission and a 64-bit ARM phone.
 
-1. Go to the [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page and download the latest signed **`EvalPulse.apk`** asset.
-2. Install the APK (allow installation from unknown sources if prompted) and launch.
-3. *Note: If upgrading from a previous debug build, uninstall the old version first so Android accepts the release signing key.*
+## Usage
 
-### Permissions
+1. Open a **bot game** (the app starts on `chess.com/play/computer`) or `chess.com/analysis`.
+2. Tap **Start analysis** in the EvalPulse panel (or enable *Start when a board is open*).
+3. Tap **Offline board** for the offline analysis board; **Chess.com** returns to the site.
 
-* **Zero Runtime Permissions Required:** Because the HUD injects directly into the embedded WebView rather than drawing over external system apps, EvalPulse requires **no** overlay (`SYSTEM_ALERT_WINDOW`), accessibility, or storage permissions. It only uses standard `INTERNET` access to load Chess.com and Lichess.
+## Build and test
 
----
+```bash
+npm install && npm test                  # chess core + overlay tests (Node 20+)
+node tools/build-openings.mjs            # generate the opening book asset (optional)
+gradle testDebugUnitTest assembleDebug   # Kotlin tests and debug APK (JDK 17, Android SDK, Gradle 8.9+)
+```
+CI (`.github/workflows/build.yml`) runs the JS tests, Kotlin tests, lint and a debug build on every PR. On pushes to `main`/`working` it downloads the official Stockfish 19 Android binary and builds a release APK. Without `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets the APK is debug-signed.
 
-## FAQ & Troubleshooting
+## Project structure
 
-* **"App not installed" error when updating:** You likely have an older debug build installed. Uninstall the previous version before installing the signed release APK.
-* **HUD or arrows aren't showing up:** Make sure you have an active board loaded on Chess.com or Lichess and tap **Start Analysis** on the control bar.
-* **Board not detected on Lichess:** Lichess's `cg-board` element is more sensitive to page layout changes than Chess.com's. If detection fails, reload the page — the observer reattaches automatically.
-* **Engine takes too long on a move:** Lower the **Depth** slider (e.g., `12`–`16`), reduce Stockfish threads in the **Config** tab, or adjust your base delay settings.
-* **Device compatibility:** The bundled binary targets `arm64-v8a` (64-bit Android devices). Older 32-bit (`armeabi-v7a`) devices are not supported out of the box.
+| Path | Purpose |
+| --- | --- |
+| `app/src/main/assets/chess-core.js` | Move generation, FEN/SAN/PGN, UCI parsing, page gate (pure, tested) |
+| `app/src/main/assets/overlay.js` | HUD injected into Chess.com |
+| `app/src/main/assets/analysis.html`, `analysis.js` | Offline analysis board |
+| `app/src/main/java/com/skyblocknooobb/evalpulse/` | WebView host, engine process, UCI session, bridge validation |
+| `tests/`, `app/src/test/` | Node and Kotlin tests |
 
----
+## Contributing
 
-## Building from Source
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-### Prerequisites
+## License
 
-* **JDK 17**
-* Android SDK (`compileSdk 34`, `minSdk 26`)
-
-### Build Instructions
-
-1. The JNI compilation and packaging of `libstockfish19.so` from the official upstream source (`sf_19` tag) is handled automatically via `.github/workflows/build.yml`.
-2. Compile a debug build using the Gradle wrapper:
-   ```bash
-   ./gradlew assembleDebug
-   ```
-3. To build a signed release APK via GitHub Actions, configure `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` in your repository secrets.
-
----
-
-## License & Compliance
-
-* **Wrapper Source Code:** The app wrapper source code (`app/src/main/java/...`, UI layouts, WebView integration scripts, and JNI bridge) is licensed under the **MIT License**.
-* **Stockfish Engine & Binary Distribution:** `libstockfish19.so` is compiled from the **unmodified** official [Stockfish 19](https://github.com/official-stockfish/Stockfish) source (`sf_19` tag), fetched and built directly by `.github/workflows/build.yml`. No patches are applied to the engine source. Binary distributions of EvalPulse bundle this engine and therefore constitute a combined work governed by the **GNU General Public License v3.0 (GPLv3)**.
-
----
+* **Wrapper code** (Kotlin, JavaScript, layouts, scripts) is licensed under the **MIT License**.
+* **Stockfish** (`libstockfish19.so`) is the unmodified official Stockfish 19 Android release, licensed **GPLv3**. Binary distributions that bundle it are a combined work governed by GPLv3.
+* **Opening names** come from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0).
 
 *Original by SaverinOnRails & ferdianhafid · Modified by Skyblocknooobb*

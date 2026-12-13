@@ -1,0 +1,110 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+
+const read = (f) => readFileSync(new URL(`../app/src/main/assets/${f}`, import.meta.url), 'utf8');
+const PIECES = { P: 'wp', N: 'wn', B: 'wb', R: 'wr', Q: 'wq', K: 'wk', p: 'bp', n: 'bn', b: 'bb', r: 'br', q: 'bq', k: 'bk' };
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+const windows = [];
+after(() => windows.forEach((w) => w.close()));
+function boot(url, placement = START) {
+  const dom = new JSDOM('<!doctype html><body><wc-chess-board class="board"></wc-chess-board></body>', { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window, calls = [];
+  windows.push(w);
+  w.NativeStockfish = {
+    engineAvailable: () => true, analyze: (...a) => calls.push(['analyze', ...a]), stop: () => calls.push(['stop']),
+    setOption: () => {}, opening: (k) => (k.startsWith('rnbqkbnr/pppppppp/8/8/4P3') ? 'B00\tKing\'s Pawn Game' : ''), openAnalysis: () => calls.push(['openAnalysis']),
+  };
+  setBoard(w, placement);
+  w.eval(read('chess-core.js')); w.eval(read('overlay.js'));
+  return { w, calls, doc: w.document };
+}
+function setBoard(w, placement, highlight) {
+  const b = w.document.querySelector('wc-chess-board'); b.textContent = '';
+  placement.split('/').forEach((row, ri) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) { f += +ch; continue; }
+    const d = w.document.createElement('div'); d.className = `piece ${PIECES[ch]} square-${f + 1}${8 - ri}`; b.appendChild(d); f++; } });
+  if (highlight) { const h = w.document.createElement('div'); h.className = `highlight square-${'abcdefgh'.indexOf(highlight[0]) + 1}${highlight[1]}`; b.appendChild(h); }
+}
+const tick = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const info = (w, line) => w.onNativeSfLine(line);
+
+test('starting analysis on a bot game sends the exact start FEN', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  assert.deepEqual(calls.find((c) => c[0] === 'analyze'), ['analyze', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 16, 2]);
+});
+
+test('engine output is shown from White\'s point of view with SAN lines and a bar', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 35 nodes 5000 nps 900000 pv e2e4 e7e5 g1f3');
+  info(w, 'info depth 14 multipv 2 score cp 20 nps 900000 pv d2d4 d7d5');
+  await tick(60);
+  assert.equal(doc.querySelector('#ep-ev').textContent, '+0.35');
+  assert.match(doc.querySelector('#ep-lines').textContent, /1\. e4 e5 2\. Nf3/);
+  assert.ok(parseFloat(doc.querySelector('#ep-barfill').style.width) > 50);
+  assert.ok(doc.getElementById('ep-arrows'), 'best-move arrow is drawn on the board');
+});
+
+test('a move on the board produces a new FEN with correct en passant, side and counters', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(500);
+  const last = calls.filter((c) => c[0] === 'analyze').pop();
+  assert.equal(last[1], 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+  assert.match(doc.querySelector('#ep-open').textContent, /King's Pawn Game/);
+});
+
+test('black-to-move scores are flipped to White\'s point of view', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(500);
+  info(w, 'info depth 12 multipv 1 score cp 40 pv e7e5'); await tick(60);
+  assert.equal(doc.querySelector('#ep-ev').textContent, '-0.40');
+});
+
+test('checkmate is reported without asking the engine', async () => {
+  const mate = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR';
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  const before = calls.filter((c) => c[0] === 'analyze').length;
+  setBoard(w, mate, 'h4'); await tick(500);
+  assert.equal(calls.filter((c) => c[0] === "analyze").length, before); // no new engine request for a mated position
+  assert.equal(doc.querySelector('#ep-ev').textContent, '0–1');
+});
+
+test('live analysis does not start on human games', async () => {
+  for (const url of ['https://www.chess.com/play/online', 'https://www.chess.com/game/live/123456', 'https://www.chess.com/play']) {
+    const { calls, doc } = boot(url);
+    assert.equal(doc.querySelector('#ep-start').disabled, true, url);
+    doc.querySelector('#ep-start').click(); await tick(300);
+    assert.equal(calls.filter((c) => c[0] === 'analyze').length, 0, url);
+  }
+});
+
+test('analysis stops when the page changes to a human game', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/analysis');
+  doc.querySelector('#ep-start').click(); await tick();
+  assert.ok(calls.some((c) => c[0] === 'analyze'));
+  w.history.pushState({}, '', '/game/live/987'); await tick(1000);
+  assert.ok(calls.filter((c) => c[0] === 'stop').length >= 1);
+  assert.equal(doc.querySelector('#ep-start').textContent, 'Start analysis');
+});
+
+test('stale engine lines after Stop are ignored', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  doc.querySelector('#ep-start').click(); await tick(100);
+  info(w, 'info depth 30 multipv 1 score cp 900 pv e2e4'); await tick(60);
+  assert.notEqual(doc.querySelector('#ep-ev').textContent, '+9.00');
+});
+
+test('settings persist and the Lichess/autoplay/personality features are gone', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  const d = doc.querySelector('#ep-depth'); d.value = '20'; d.dispatchEvent(new w.Event('change'));
+  assert.equal(JSON.parse(w.localStorage.getItem('evalpulse_v3')).depth, 20);
+  const html = doc.body.innerHTML.toLowerCase();
+  for (const word of ['lichess', 'autoplay', 'personality', 'panic', 'tal', 'fischer']) assert.ok(!new RegExp(`\\b${word}\\b`).test(html.replace(/<[^>]+>/g, ' ')), word);
+});

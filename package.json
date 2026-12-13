@@ -1,0 +1,12 @@
+{
+  "name": "evalpulse-android",
+  "private": true,
+  "description": "Test and tooling scripts for EvalPulse (the app itself is built with Gradle).",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "build:openings": "node tools/build-openings.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}

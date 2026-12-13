@@ -1,0 +1,17 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+captures/
+# Engine binary is downloaded by CI (see .github/workflows/build.yml)
+app/src/main/jniLibs/
+# Generated from the Lichess openings dataset: node tools/build-openings.mjs
+app/src/main/assets/openings.tsv
+# Node tooling
+node_modules/
