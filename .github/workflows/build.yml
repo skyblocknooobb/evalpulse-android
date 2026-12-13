@@ -31,6 +31,8 @@ jobs:
           "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
       - name: Download Stockfish 19 Android engine
         run: |
           set -euo pipefail
