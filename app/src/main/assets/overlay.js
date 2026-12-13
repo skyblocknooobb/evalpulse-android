@@ -376,9 +376,20 @@
         if (b) added.push({r,f,piece:b});
       }
     }
-    const from = removed.find(x => added.some(y => y.piece.toLowerCase() === x.piece.toLowerCase()));
+    const from = removed.find(x => added.some(y =>
+      y.piece.toLowerCase() === x.piece.toLowerCase() && (y.r !== x.r || y.f !== x.f)
+    )) || removed.find(x => x.piece.toLowerCase() === 'p' && added.some(y =>
+      y.piece.toLowerCase() !== 'p' &&
+      (y.piece === y.piece.toUpperCase()) === (x.piece === x.piece.toUpperCase()) &&
+      (y.r !== x.r || y.f !== x.f)
+    ));
     if (!from) return null;
-    const to = added.find(x => x.piece.toLowerCase() === from.piece.toLowerCase());
+    const to = added.find(y => y.piece.toLowerCase() === from.piece.toLowerCase() && (y.r !== from.r || y.f !== from.f)) ||
+      (from.piece.toLowerCase() === 'p' ? added.find(y =>
+        y.piece.toLowerCase() !== 'p' &&
+        (y.piece === y.piece.toUpperCase()) === (from.piece === from.piece.toUpperCase()) &&
+        (y.r !== from.r || y.f !== from.f)
+      ) : null);
     if (!to) return null;
     return { from, to, side: from.piece === from.piece.toUpperCase() ? 'w' : 'b',
       capture: Boolean(before[to.r][to.f]) || (from.piece.toLowerCase() === 'p' && from.f !== to.f) };
@@ -524,7 +535,7 @@
     if (g) {
       lastGrid = g.map(row => row.slice());
       lastPlacement = gridToPlacement(g);
-      currentSide = detectLastMoveAndTurn(g, playerColor);
+      currentSide = isInitialPosition ? 'w' : detectLastMoveAndTurn(g, playerColor);
       pvCandidates = {};
       NativeStockfish.analyze(buildFen(g, currentSide), targetDepth);
     }
