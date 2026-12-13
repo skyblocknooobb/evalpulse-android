@@ -16,6 +16,7 @@ import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -140,7 +141,7 @@ class MainActivity : AppCompatActivity() {
                 // Stockfish's UCI_Elo option starts at 1320; retain the legacy
                 // Skill Level approximation for the lower end of the Elo slider.
                 val ratio = (safeElo - 800f) / (1320f - 800f)
-                val skill = (ratio * 3f).toInt().coerceIn(0, 3)
+                val skill = (ratio * 3f).roundToInt().coerceIn(0, 3)
                 sendUci("setoption name UCI_LimitStrength value false")
                 sendUci("setoption name Skill Level value $skill")
             }
