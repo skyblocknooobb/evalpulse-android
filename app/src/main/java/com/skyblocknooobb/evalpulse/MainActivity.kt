@@ -46,7 +46,10 @@ class MainActivity : AppCompatActivity() {
             webChromeClient = WebChromeClient()
             addJavascriptInterface(EngineBridge(), "NativeStockfish")
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = !isChessUrl(request?.url ?: return true)
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val target = request?.url ?: return true
+                    return !isChessUrl(target)
+                }
                 override fun onPageFinished(view: WebView?, url: String?) { super.onPageFinished(view, url); if (url != null && isChessUrl(Uri.parse(url))) inject(view) }
             }
         }
