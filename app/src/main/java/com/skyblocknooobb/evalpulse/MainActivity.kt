@@ -134,6 +134,7 @@ class MainActivity : AppCompatActivity() {
                 sendUci("setoption name Skill Level value 20")
             } else if (safeElo >= 1320) {
                 sendUci("setoption name UCI_LimitStrength value true")
+                sendUci("setoption name Skill Level value 20")
                 sendUci("setoption name UCI_Elo value $safeElo")
             } else {
                 // Stockfish's UCI_Elo option starts at 1320; retain the legacy
