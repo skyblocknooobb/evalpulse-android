@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
     private fun startNativeStockfish() {
         if (destroyed.get() || sfProcess != null) return
         try {
-            val libPath = "\${applicationInfo.nativeLibraryDir}/libstockfish19.so"
+            val libPath = applicationInfo.nativeLibraryDir + "/libstockfish19.so"
             val process = ProcessBuilder(libPath).redirectErrorStream(true).start()
             sfProcess = process
             sfWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
