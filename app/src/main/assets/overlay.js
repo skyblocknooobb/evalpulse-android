@@ -68,7 +68,6 @@
     '.ep-field{background:var(--ep-panel);border:1px solid var(--ep-line);border-radius:10px;padding:10px;margin-top:9px}.ep-field-head{display:flex;justify-content:space-between;gap:8px;color:var(--ep-muted);font-size:11px;margin-bottom:7px}.ep-field-head strong{color:var(--ep-text);font-variant-numeric:tabular-nums}',
     '#evalpulse-hud input[type=range]{width:100%;accent-color:var(--ep-accent)}.ep-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ep-select{width:100%;background:#101a2a;color:var(--ep-text);border:1px solid var(--ep-line);border-radius:8px;padding:8px}',
     '.ep-row{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--ep-muted);font-size:12px}.ep-row input{accent-color:var(--ep-accent)}.ep-button{font-size:11px;padding:8px 10px}.ep-note{color:var(--ep-muted);font-size:11px;line-height:1.5;margin:8px 0 0}',
-    '.ep-warning{background:#352a22;border:1px solid #76563b;color:#f3c99c;padding:10px;border-radius:10px;font-size:11px;line-height:1.5;margin-bottom:10px}',
     '.ep-foot{padding:9px 12px;border-top:1px solid var(--ep-line);font-size:10px;color:#8293a8;text-align:center}',
     '#evalpulse-reopen{position:fixed;z-index:2147483000;left:14px;bottom:14px;border:1px solid #3c6574;border-radius:22px;padding:10px 14px;background:#101827;color:#72e4d4;font:700 12px system-ui;display:none;box-shadow:0 8px 24px #0008}',
     '@media(max-width:480px){#evalpulse-hud{left:8px;bottom:8px;width:calc(100vw - 16px);max-height:72vh}.ep-tabs{gap:4px}.ep-tab{font-size:10px}}',
@@ -84,9 +83,8 @@
     '<nav class="ep-tabs" aria-label="Analysis sections"><button class="ep-tab" data-pane="analysis" aria-selected="true">Analysis</button><button class="ep-tab" data-pane="settings" aria-selected="false">Settings</button><button class="ep-tab" data-pane="about" aria-selected="false">About</button></nav>',
     '<div class="ep-body">',
     '<div class="ep-pane" id="ep-analysis">',
-    '<div class="ep-warning" id="ep-context-warning" hidden>Engine assistance is disabled on human-versus-human game pages. Use EvalPulse for Chess.com analysis boards, post-game study, or computer opponents.</div>',
     '<button class="ep-primary" id="ep-start">Start analysis</button>',
-    '<div class="ep-status"><span class="ep-dot" id="ep-dot"></span><span id="ep-status">Ready · Waiting for a supported board</span></div>',
+    '<div class="ep-status"><span class="ep-dot" id="ep-dot"></span><span id="ep-status">Ready · Waiting for a board</span></div>',
     '<div class="ep-eval"><div class="ep-bar"><div class="ep-bar-fill" id="ep-bar-fill"></div></div><div><div class="ep-eval-main"><span class="ep-score" id="ep-score">—</span><span class="ep-sub" id="ep-depth">No search yet</span></div><div class="ep-move" id="ep-move">Best line will appear here</div><div class="ep-sub" id="ep-detail">Evaluation is reported from White’s perspective.</div></div></div>',
     '<div class="ep-row" style="margin-top:10px"><span>Position snapshot</span><button class="ep-button" id="ep-copyfen">Copy FEN</button></div>',
     '</div>',
@@ -96,7 +94,7 @@
     '<div class="ep-grid"><div class="ep-field"><label class="ep-field-head" for="ep-threads">Threads</label><select class="ep-select" id="ep-threads"><option value="1">1 thread</option><option value="2">2 threads</option><option value="4">4 threads</option></select></div><div class="ep-field"><label class="ep-field-head" for="ep-hash">Hash memory</label><select class="ep-select" id="ep-hash"><option value="16">16 MB</option><option value="32">32 MB</option><option value="64">64 MB</option><option value="128">128 MB</option></select></div></div>',
     '<div class="ep-field"><label class="ep-row"><span>Show principal-variation arrow</span><input type="checkbox" id="ep-threat" checked></label></div>',
     '</div>',
-    '<div class="ep-pane" id="ep-about" hidden><p class="ep-note">EvalPulse is a local Stockfish 19 analysis companion for Chess.com analysis boards and computer games. It does not automate moves, simulate human behavior, or provide engine assistance in human-versus-human games.</p><p class="ep-note">Analysis runs on this device. FEN snapshots are reconstructed from visible board state; castling, en-passant, and move counters may be incomplete when the page does not expose move history.</p></div>',
+    '<div class="ep-pane" id="ep-about" hidden><p class="ep-note">EvalPulse is a local Stockfish 19 analysis companion that runs on any detected board view.</p><p class="ep-note">Analysis runs on this device. FEN snapshots are reconstructed from visible board state; castling, en-passant, and move counters may be incomplete when the page does not expose move history.</p></div>',
     '</div><footer class="ep-foot">Local analysis · Stockfish 19 · Chess.com</footer>'
   ].join('');
   document.body.appendChild(hud);
@@ -108,12 +106,8 @@
   document.body.appendChild(reopen);
 
   const $ = id => document.getElementById(id);
-  const supportedContext = () => {
-    const path = location.pathname.toLowerCase();
-    return path.startsWith('/analysis') || path.startsWith('/play/computer') ||
-      path.startsWith('/game/computer') || path.startsWith('/computer');
-  };
   const boardElement = () => document.querySelector('wc-chess-board');
+  const supportedContext = () => Boolean(boardElement());
   const setStatus = (message, active) => {
     $('ep-status').textContent = message;
     $('ep-dot').classList.toggle('live', Boolean(active));
@@ -309,146 +303,4 @@
     if (!state.running || !supportedContext()) return;
     const fen = makeFen(grid);
     state.pv = {};
-    state.latestDepth = 0;
-    state.latestNodes = 0;
-    setStatus('Stockfish is analyzing the current position…', true);
-    try {
-      NativeStockfish.analyze(fen, state.elo, state.depth, state.threads, state.hash);
-    } catch (_) {
-      setStatus('Engine unavailable · Reopen EvalPulse or reload Chess.com', false);
-    }
-  }
-
-  function startAnalysis() {
-    if (!supportedContext()) {
-      $('ep-context-warning').hidden = false;
-      setStatus('Analysis is limited to study boards and computer games', false);
-      return;
-    }
-    const board = boardElement();
-    const grid = readBoard();
-    if (!board || !grid) { setStatus('Waiting for a Chess.com board…', false); return; }
-    state.running = true;
-    state.playerColor = board.classList.contains('flipped') ? 'b' : 'w';
-    state.currentSide = inferSide(grid, state.playerColor);
-    state.castling = { K: true, Q: true, k: true, q: true };
-    state.epSquare = '-'; state.halfMove = 0; state.fullMove = 1;
-    state.previousGrid = grid.map(row => row.slice());
-    state.lastPlacement = placement(grid);
-    $('ep-start').textContent = 'Stop analysis';
-    $('ep-start').classList.add('stop');
-    setStatus('Connected · Watching Chess.com position changes', true);
-    analyzeCurrent(grid);
-    state.observer?.disconnect();
-    state.observer = new MutationObserver(() => {
-      clearTimeout(state.debounce);
-      state.debounce = setTimeout(() => {
-        const next = readBoard();
-        if (!next) return;
-        const nextPlacement = placement(next);
-        if (nextPlacement === state.lastPlacement) return;
-        updateMoveMetadata(state.previousGrid, next, state.currentSide);
-        state.currentSide = state.currentSide === 'w' ? 'b' : 'w';
-        state.previousGrid = next.map(row => row.slice());
-        state.lastPlacement = nextPlacement;
-        analyzeCurrent(next);
-      }, 150);
-    });
-    state.observer.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-  }
-
-  function stopAnalysis() {
-    state.running = false;
-    clearTimeout(state.debounce);
-    clearTimeout(state.analysisTimer);
-    state.observer?.disconnect();
-    state.observer = null;
-    try { NativeStockfish.stop(); } catch (_) {}
-    document.getElementById('ep-arrow-svg')?.remove();
-    state.primary = null;
-    $('ep-start').textContent = 'Start analysis';
-    $('ep-start').classList.remove('stop');
-    setStatus('Analysis stopped', false);
-  }
-
-  $('ep-start').addEventListener('click', () => state.running ? stopAnalysis() : startAnalysis());
-  $('ep-min').addEventListener('click', () => { hud.style.display = 'none'; reopen.style.display = 'block'; });
-  reopen.addEventListener('click', () => { hud.style.display = ''; reopen.style.display = 'none'; });
-  hud.querySelectorAll('.ep-tab').forEach(tab => tab.addEventListener('click', () => {
-    hud.querySelectorAll('.ep-tab').forEach(button => button.setAttribute('aria-selected', String(button === tab)));
-    ['analysis', 'settings', 'about'].forEach(name => { $('ep-' + name).hidden = name !== tab.dataset.pane; });
-  }));
-  function queueSettingsAnalysis() {
-    clearTimeout(state.analysisTimer);
-    state.analysisTimer = setTimeout(() => {
-      const grid = readBoard();
-      if (state.running && grid) analyzeCurrent(grid);
-    }, 220);
-  }
-  $('ep-elo').addEventListener('input', event => {
-    state.elo = Number(event.target.value);
-    $('ep-elo-value').textContent = state.elo === 3200 ? 'Max' : String(state.elo);
-    save();
-    if (state.running) queueSettingsAnalysis();
-  });
-  $('ep-depth').addEventListener('input', event => {
-    state.depth = Number(event.target.value);
-    $('ep-depth-value').textContent = String(state.depth);
-    save();
-    if (state.running) queueSettingsAnalysis();
-  });
-  $('ep-threads').value = String(state.threads);
-  $('ep-hash').value = String(state.hash);
-  $('ep-threat').checked = state.showThreat;
-  $('ep-threads').addEventListener('change', event => { state.threads = Number(event.target.value); save(); if (state.running) queueSettingsAnalysis(); });
-  $('ep-hash').addEventListener('change', event => { state.hash = Number(event.target.value); save(); if (state.running) queueSettingsAnalysis(); });
-  $('ep-threat').addEventListener('change', event => { state.showThreat = event.target.checked; save(); if (!state.showThreat) document.getElementById('ep-arrow-svg')?.remove(); else if (state.primary) drawArrow(state.primary); });
-
-  $('ep-copyfen').addEventListener('click', async () => {
-    const grid = readBoard();
-    if (!grid) { setStatus('No readable board position to export', false); return; }
-    const fen = makeFen(grid);
-    try {
-      await navigator.clipboard.writeText(fen);
-      setStatus('FEN snapshot copied', false);
-    } catch (_) {
-      const input = document.createElement('textarea');
-      input.value = fen; document.body.appendChild(input); input.select();
-      const copied = document.execCommand('copy'); input.remove();
-      setStatus(copied ? 'FEN snapshot copied' : 'Clipboard unavailable', false);
-    }
-  });
-
-  const drag = { active: false };
-  const header = $('ep-drag');
-  header.addEventListener('pointerdown', event => {
-    if (event.target.closest('button')) return;
-    const rect = hud.getBoundingClientRect();
-    drag.active = true; drag.x = event.clientX; drag.y = event.clientY; drag.left = rect.left; drag.top = rect.top;
-    hud.style.left = rect.left + 'px'; hud.style.top = rect.top + 'px'; hud.style.right = 'auto'; hud.style.bottom = 'auto';
-    header.setPointerCapture?.(event.pointerId);
-  });
-  header.addEventListener('pointermove', event => {
-    if (!drag.active) return;
-    const left = Math.max(4, Math.min(innerWidth - hud.offsetWidth - 4, drag.left + event.clientX - drag.x));
-    const top = Math.max(4, Math.min(innerHeight - hud.offsetHeight - 4, drag.top + event.clientY - drag.y));
-    hud.style.left = left + 'px'; hud.style.top = top + 'px';
-  });
-  header.addEventListener('pointerup', () => { drag.active = false; });
-  header.addEventListener('pointercancel', () => { drag.active = false; });
-
-  let previousContext = supportedContext();
-  function syncPageContext() {
-    const allowed = supportedContext();
-    if (allowed === previousContext) return;
-    previousContext = allowed;
-    if (!allowed && state.running) stopAnalysis();
-    $('ep-context-warning').hidden = allowed;
-    $('ep-start').disabled = !allowed;
-    $('ep-start').style.opacity = allowed ? '1' : '.55';
-    setStatus(allowed ? 'Ready · Start analysis when the board is loaded' : 'Human-game pages are not supported for engine assistance', false);
-  }
-  syncPageContext();
-  window.addEventListener('popstate', syncPageContext);
-  window.setInterval(syncPageContext, 900);
-})();
+    state.latestDept
