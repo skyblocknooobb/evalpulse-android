@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url),c=require('../app/src/main/assets/analysis-core.js');
+assert.equal(c.validateFen(c.START_FEN).ok,true);
+assert.equal(c.validateFen('8/8/8/8/8/8/8/8 w - - 0 1').ok,false);
+assert.equal(c.validateFen('8/8/8/8/8/8/8/7K w - - 0 1').ok,false);
+assert.equal(c.validateFen('8/8/8/8/8/8/4k3/7K w - - 0 1').ok,true);
+assert.equal(c.validateFen('8/8/8/8/8/8/4k3/7K x - - 0 1').ok,false);
+assert.equal(c.validateFen('8/8/8/8/8/8/4k3/7K w KK - 0 1').ok,false);
+assert.equal(c.validateFen('8/8/8/8/8/8/4k3/7K w - e4 0 1').ok,false);
+assert.equal(c.ratingProfile(2100).kind,'uci-elo');
+assert.equal(c.ratingProfile(1000).kind,'skill');
+assert.equal(c.parseInfo('info depth 12 multipv 1 score cp 34 nodes 1000 nps 9000 pv e2e4 e7e5').move,'e2e4');
+assert.equal(c.parseInfo('info string ignored'),null);
+console.log('analysis core tests passed');
