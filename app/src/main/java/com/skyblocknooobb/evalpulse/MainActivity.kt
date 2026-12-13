@@ -100,8 +100,8 @@ class MainActivity : AppCompatActivity() {
         fun engineAvailable(): Boolean = engine.available
 
         @JavascriptInterface
-        fun analyze(fen: String, depth: Int, multiPv: Int) {
-            if (BridgeGuard.isValidFen(fen)) engine.search(fen, depth, multiPv)
+        fun analyze(fen: String, depth: Int, multiPv: Int, elo: Int) {
+            if (BridgeGuard.isValidFen(fen)) engine.search(fen, depth, multiPv, elo)
         }
 
         @JavascriptInterface

@@ -55,8 +55,8 @@ class StockfishEngine(private val libraryPath: String, private val onLine: (Stri
         }
     }
 
-    fun search(fen: String, depth: Int, multiPv: Int) {
-        if (available) session?.requestSearch(fen, depth, multiPv)
+    fun search(fen: String, depth: Int, multiPv: Int, elo: Int) {
+        if (available) session?.requestSearch(fen, depth, multiPv, elo)
     }
 
     fun cancel() { session?.stop() }

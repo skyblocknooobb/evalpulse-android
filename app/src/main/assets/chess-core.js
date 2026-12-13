@@ -266,6 +266,26 @@
     return hits.length === 1 ? hits[0] : null;
   }
 
+  // Explain a new placement with one legal move, or two (when the opponent replied between two observations).
+  // Returns the list of moves and the resulting position, or null if no unique explanation exists.
+  function inferSequence(prev, placement) {
+    const finals = new Map();
+    for (const m1 of legalMoves(prev)) {
+      const p1 = applyMove(prev, m1);
+      if (placementOf(p1.board) === placement) finals.set(toFen(p1), { moves: [m1], pos: p1 });
+    }
+    if (finals.size === 1) return [...finals.values()][0];
+    if (finals.size > 1) return null;
+    for (const m1 of legalMoves(prev)) {
+      const p1 = applyMove(prev, m1);
+      for (const m2 of legalMoves(p1)) {
+        const p2 = applyMove(p1, m2);
+        if (placementOf(p2.board) === placement) finals.set(toFen(p2), { moves: [m1, m2], pos: p2 });
+      }
+    }
+    return finals.size === 1 ? [...finals.values()][0] : null;
+  }
+
   // Build a position from a bare placement when no history is available (e.g. a jump in an analysis board).
   function positionFromPlacement(placement, turnHint) {
     const probe = parseFen(placement + ' w - - 0 1');
@@ -273,7 +293,10 @@
     let c = '';
     if (b[4] === 'K') { if (b[7] === 'R') c += 'K'; if (b[0] === 'R') c += 'Q'; }
     if (b[60] === 'k') { if (b[63] === 'r') c += 'k'; if (b[56] === 'r') c += 'q'; }
-    return { board: b, turn: turnHint === 'b' ? 'b' : 'w', castling: c, ep: null, halfmove: 0, fullmove: 1 };
+    const pos = { board: b, turn: turnHint === 'b' ? 'b' : 'w', castling: c, ep: null, halfmove: 0, fullmove: 1 };
+    // The side that is NOT to move can never be in check; if the hint says so, the hint is wrong.
+    if (inCheck(pos, pos.turn !== 'w') && !inCheck(pos, pos.turn === 'w')) pos.turn = pos.turn === 'w' ? 'b' : 'w';
+    return pos;
   }
 
   /* Tracks a game across board updates. update() returns {pos, how, move} or null if placement is unchanged. */
@@ -285,8 +308,8 @@
       update(placement, turnHint) {
         if (cur && placementOf(cur.board) === placement) return null;
         if (cur) {
-          const mv = inferMove(cur, placement);
-          if (mv) { const san = toSan(cur, mv); cur = applyMove(cur, mv); return { pos: cur, how: 'move', move: mv, san }; }
+          const seq = inferSequence(cur, placement);
+          if (seq) { const mv = seq.moves[seq.moves.length - 1]; cur = seq.pos; return { pos: cur, how: seq.moves.length > 1 ? 'moves' : 'move', move: mv, moves: seq.moves }; }
         }
         if (!cur && placement === START_FEN.split(' ')[0]) { cur = parseFen(START_FEN); return { pos: cur, how: 'start', move: null }; }
         cur = positionFromPlacement(placement, turnHint);
@@ -386,7 +409,7 @@
 
   return {
     START_FEN, parseFen, toFen, legalMoves, applyMove, findMove, uciOf, status, inCheck, toSan, parseSan, pvToSan, perft,
-    placementOf, inferMove, positionFromPlacement, createTracker, parseInfo, whiteScore, formatScore, barPercent,
+    placementOf, inferMove, inferSequence, positionFromPlacement, createTracker, parseInfo, whiteScore, formatScore, barPercent,
     contextFor, ANALYSIS_PATHS, isValidFen, sqName, sqIndex, parsePgn, winPercent, classifyLoss,
   };
 });

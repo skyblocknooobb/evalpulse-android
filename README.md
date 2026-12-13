@@ -12,6 +12,7 @@
 * **Never shows stale results.** A UCI session layer drops all output from a superseded search before starting the next one.
 * **Opening names** (ECO) from the Lichess opening dataset (CC0), looked up locally.
 * **Offline analysis board.** Paste a FEN or PGN, step through moves, see live evaluation, and run a full-game review with an evaluation graph and move classification (inaccuracy ≥10 %, mistake ≥20 %, blunder ≥30 % win-chance loss, Lichess-style thresholds).
+* **Play-strength (Elo) slider** (800–3200): see what a player of that rating would choose, e.g. a 2100. 3200 is full engine strength. The engine's own evaluation lines stay visible alongside the chosen move.
 * **Settings** for depth (6–30), lines, threads, hash and arrows, saved between launches.
 * **Local engine:** Stockfish 19 for `arm64-v8a`, bundled by the release workflow.
 

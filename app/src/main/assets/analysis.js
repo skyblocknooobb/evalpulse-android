@@ -3,7 +3,7 @@
   const C = window.EPCore, N = window.NativeStockfish, $ = (id) => document.getElementById(id);
   const GLYPH = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙', k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
   const LIVE_DEPTH = 16, REVIEW_DEPTH = 12;
-  let game = { fens: [C.START_FEN], moves: [] }, ply = 0, flipped = false, mode = 'live', lines = {}, evals = [], losses = [], reviewIdx = 0, lastInfo = null;
+  let game = { fens: [C.START_FEN], moves: [] }, ply = 0, flipped = false, mode = 'live', lines = {}, evals = [], losses = [], reviewIdx = 0, lastInfo = null, elo = 3200, bestMove = null;
   const pos = () => C.parseFen(game.fens[ply]);
 
   function drawBoard() {
@@ -46,6 +46,8 @@
     else { const ws = C.whiteScore(top, p.turn); set(C.formatScore(ws), C.barPercent(ws), `depth ${top.depth} · ${p.turn === 'w' ? 'White' : 'Black'} to move`); }
     if (mode === 'live' && !term) {
       const box = $('lines'); box.textContent = '';
+      if (elo < 3200 && bestMove) { const d = document.createElement('div'); d.className = 'l'; const b = document.createElement('b'), s = document.createElement('span');
+        b.textContent = '≈' + elo; s.textContent = (C.pvToSan(p, [bestMove], 1)[0] || bestMove) + '  ← a ' + elo + '-rated player\'s choice'; d.append(b, s); box.appendChild(d); }
       for (const i of [1, 2, 3]) { const info = lines[i]; if (!info) continue;
         const d = document.createElement('div'); d.className = 'l'; const b = document.createElement('b'), s = document.createElement('span');
         b.textContent = C.formatScore(C.whiteScore(info, p.turn)); s.textContent = C.pvToSan(p, info.pv, 8).join(' '); d.append(b, s); box.appendChild(d); }
@@ -53,8 +55,8 @@
   }
 
   function analyzeCurrent() {
-    lines = {}; showEval(); N.stop();
-    if (!C.status(pos()).over) N.analyze(game.fens[ply], LIVE_DEPTH, 3);
+    lines = {}; bestMove = null; showEval(); N.stop();
+    if (!C.status(pos()).over) N.analyze(game.fens[ply], LIVE_DEPTH, 3, elo);
     // opening name for the current position
     const f = game.fens[ply].split(' '); let o = ''; try { o = N.opening(f[0] + ' ' + f[1]) || ''; } catch (e) { /* optional */ }
     $('open').textContent = o ? o.replace('\t', ' · ') : '';
@@ -91,7 +93,7 @@
     const p = C.parseFen(game.fens[reviewIdx]), term = termEval(p);
     $('prog').textContent = `Analysing position ${reviewIdx + 1} of ${game.fens.length}…`; lastInfo = null;
     if (term) { evals[reviewIdx++] = term; return next(); }
-    N.analyze(game.fens[reviewIdx], REVIEW_DEPTH, 1);
+    N.analyze(game.fens[reviewIdx], REVIEW_DEPTH, 1, 3200);
   }
   function finishReview() {
     mode = 'live'; $('review').textContent = 'Review game'; $('prog').textContent = 'Review complete';
@@ -110,6 +112,7 @@
 
   window.onNativeSfLine = function (line) {
     if (line.startsWith('bestmove')) {
+      if (mode === 'live') { const m = line.split(' ')[1]; bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m || '') ? m : null; showEval(); }
       if (mode === 'review' && lastInfo) { const turn = C.parseFen(game.fens[reviewIdx]).turn; evals[reviewIdx] = C.whiteScore(lastInfo, turn); reviewIdx++; next(); }
       return;
     }
@@ -118,6 +121,10 @@
     lines[info.multipv] = info; showEval();
   };
 
+  const eloLabel = () => { $('eloval').textContent = elo >= 3200 ? 'Max (full strength)' : '≈ ' + elo + ' Elo'; };
+  $('elo').value = elo; eloLabel();
+  $('elo').oninput = (e) => { elo = Math.max(800, Math.min(3200, parseInt(e.target.value, 10) || 3200)); eloLabel(); };
+  $('elo').onchange = () => { if (mode === 'live') analyzeCurrent(); };
   $('load').onclick = load;
   $('start').onclick = () => { $('input').value = ''; game = { fens: [C.START_FEN], moves: [] }; resetReview(); ply = 0; $('err').textContent = ''; go(0); };
   $('flip').onclick = () => { flipped = !flipped; drawBoard(); };

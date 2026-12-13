@@ -6,15 +6,15 @@
   window.__epV3 = true;
 
   const STORE = 'evalpulse_v3';
-  const DEFAULTS = { depth: 16, lines: 2, threads: 2, hash: 32, arrow: true, reply: true, autoStart: false };
+  const DEFAULTS = { elo: 3200, depth: 16, lines: 2, threads: 2, hash: 32, arrow: true, reply: true, autoStart: false };
   let cfg = Object.assign({}, DEFAULTS);
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) { /* ignore corrupt settings */ }
   const clamp = (v, lo, hi, d) => { v = parseInt(v, 10); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
-  cfg.depth = clamp(cfg.depth, 6, 30, 16); cfg.lines = clamp(cfg.lines, 1, 3, 2);
+  cfg.elo = clamp(cfg.elo, 800, 3200, 3200); cfg.depth = clamp(cfg.depth, 6, 30, 16); cfg.lines = clamp(cfg.lines, 1, 3, 2);
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch (e) { /* storage unavailable */ } };
 
   let ctx = Core.contextFor(location.href);
-  let running = false, finished = false, pos = null, terminal = null, opening = '', lines = {}, observer = null, debounce = 0, raf = 0;
+  let running = false, finished = false, bestMove = null, pos = null, terminal = null, opening = '', lines = {}, observer = null, raf = 0;
   const tracker = Core.createTracker();
   const START_PLACEMENT = Core.START_FEN.split(' ')[0];
   let arrows = null;
@@ -53,6 +53,7 @@
   .ep-cta.stop{background:#e11d48;color:#fff}.ep-cta:disabled{opacity:.45}.ep-ghost{min-height:40px;padding:0 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-weight:700}
   .ep-f{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 10px;margin-bottom:6px;min-height:40px}
   .ep-f select,.ep-f input[type=number]{background:#0b1220;border:1px solid var(--line);border-radius:7px;padding:5px 7px;min-height:32px}
+  .ep-elo{flex-wrap:wrap}.ep-elo input[type=range]{width:100%;accent-color:#22d3ee;min-height:32px}.ep-elo #ep-elo-val{margin-left:auto;font:700 12px ui-monospace,monospace;color:var(--acc)}
   .ep-f input[type=checkbox]{width:20px;height:20px;accent-color:#22d3ee}
   .ep-about{font-size:12px;color:#cbd5e1}.ep-about h4{margin:8px 0 2px;color:var(--acc);font-size:12px}.ep-about p{margin:0 0 4px}
   .ep-pill{position:fixed;right:12px;bottom:14px;min-height:42px;padding:0 14px;border-radius:21px;background:var(--bg,#111827);border:1.5px solid #22d3ee;color:#67e8f9;
@@ -86,6 +87,7 @@
     <div class="ep-row"><button class="ep-cta" id="ep-start">Start analysis</button><button class="ep-ghost" id="ep-offline" title="Analyze a FEN or PGN without internet">Offline board</button></div>
   </div>
   <div class="ep-pane" id="pane-settings">
+    <div class="ep-f ep-elo"><span>Play strength</span><span id="ep-elo-val"></span><input type="range" id="ep-elo" min="800" max="3200" step="50" aria-label="Playing strength in Elo, 3200 is full engine strength"></div>
     <label class="ep-f"><span>Search depth</span><input type="number" id="ep-depth" min="6" max="30" inputmode="numeric"></label>
     <label class="ep-f"><span>Lines shown</span><select id="ep-nlines"><option>1</option><option>2</option><option>3</option></select></label>
     <label class="ep-f"><span>Engine threads</span><select id="ep-threads"><option>1</option><option>2</option><option>4</option></select></label>
@@ -97,7 +99,7 @@
   <div class="ep-pane" id="pane-about"><div class="ep-about">
     <h4>EvalPulse v3</h4><p>Local Stockfish analysis for Chess.com. Everything runs on your device.</p>
     <h4>Where live analysis runs</h4><p>Bot games, the analysis board (including game review) and practice. It pauses on human games, where engine help is against Chess.com's rules.</p>
-    <h4>Arrows</h4><p><b style="color:#22d3ee">Cyan</b> best move · <b style="color:#fb7185">red dashed</b> expected reply.</p>
+    <h4>Play strength</h4><p>Slide the Elo to see what a player of that rating would choose (Max = full engine). The lines below still show the engine's own evaluation.</p><h4>Arrows</h4><p><b style="color:#22d3ee">Cyan</b> best move (or the chosen-strength move) · <b style="color:#fb7185">red dashed</b> expected reply.</p>
     <h4>Scores</h4><p>Shown from White's point of view. M3 means mate in 3.</p>
   </div></div>`;
   document.body.appendChild(root);
@@ -130,6 +132,10 @@
   hdr.addEventListener('pointerup', () => { drag = null; });
 
   /* settings wiring */
+  const eloLabel = () => { $('ep-elo-val').textContent = cfg.elo >= 3200 ? 'Max (full strength)' : '≈ ' + cfg.elo + ' Elo'; };
+  $('ep-elo').value = cfg.elo; eloLabel();
+  $('ep-elo').oninput = (e) => { cfg.elo = clamp(e.target.value, 800, 3200, 3200); eloLabel(); };
+  $('ep-elo').onchange = () => { save(); lines = {}; bestMove = null; reanalyze(); render(); };
   $('ep-depth').value = cfg.depth; $('ep-nlines').value = cfg.lines; $('ep-threads').value = cfg.threads; $('ep-hash').value = cfg.hash;
   $('ep-arrow').checked = cfg.arrow; $('ep-reply').checked = cfg.reply; $('ep-auto').checked = cfg.autoStart;
   const reanalyze = () => { if (running && pos && !terminal) requestAnalysis(); };
@@ -160,6 +166,7 @@
       }
       if (!type || !sq || !/^[1-8]{2}$/.test(sq)) continue;
       const f = +sq[0] - 1, r = +sq[1] - 1;
+      if (grid[7 - r][f]) return null; // two pieces on one square: a capture is mid-animation, wait for the next update
       grid[7 - r][f] = type[0] === 'w' ? type[1].toUpperCase() : type[1]; count++;
     }
     if (count < 2) return null;
@@ -181,8 +188,8 @@
 
   /* ---------- Session ---------- */
   function requestAnalysis() {
-    finished = false; lines = {};
-    NativeStockfish.analyze(Core.toFen(pos), cfg.depth, cfg.lines);
+    finished = false; lines = {}; bestMove = null;
+    NativeStockfish.analyze(Core.toFen(pos), cfg.depth, cfg.lines, cfg.elo);
   }
 
   function syncFromBoard() {
@@ -207,7 +214,7 @@
     observer?.disconnect();
     observer = new MutationObserver(() => {
       if (arrows && !document.getElementById('ep-arrows')) drawArrows();
-      clearTimeout(debounce); debounce = setTimeout(syncFromBoard, 150);
+      syncFromBoard(); // no delay: MutationObserver already batches DOM changes
     });
     observer.observe(boardEl(), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     syncFromBoard(); render();
@@ -215,7 +222,7 @@
   }
 
   function stopSession(reason) {
-    running = false; clearTimeout(debounce); observer?.disconnect(); observer = null;
+    running = false; observer?.disconnect(); observer = null;
     try { NativeStockfish.stop(); } catch (e) { /* engine may be gone */ }
     clearArrows(); lines = {}; pos = null; terminal = null; opening = '';
     render(reason);
@@ -223,7 +230,7 @@
 
   window.onNativeSfLine = function (line) {
     if (!running || !pos || terminal) return;
-    if (line.startsWith('bestmove')) { finished = true; schedule(); return; }
+    if (line.startsWith('bestmove')) { finished = true; const m = line.split(' ')[1]; bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m || '') ? m : null; schedule(); return; }
     const info = Core.parseInfo(line);
     if (!info || info.bound || info.multipv > cfg.lines) return;
     lines[info.multipv] = info; schedule();
@@ -265,6 +272,13 @@
     $('ep-barfill').style.width = Core.barPercent(ws) + '%';
     const nps = top.nps ? ` · ${top.nps >= 1e6 ? (top.nps / 1e6).toFixed(1) + 'M' : Math.round(top.nps / 1000) + 'k'} n/s` : '';
     $('ep-sub').textContent = `depth ${top.depth}${nps} · ${pos.turn === 'w' ? 'White' : 'Black'} to move`;
+    const limited = cfg.elo < 3200 && bestMove;
+    if (limited) {
+      const row = document.createElement('div'); row.className = 'ep-l first';
+      const tag = document.createElement('b'); tag.textContent = '≈' + cfg.elo;
+      const mv = document.createElement('span'); mv.textContent = (Core.pvToSan(pos, [bestMove], 1)[0] || bestMove) + '  ← a ' + cfg.elo + '-rated player\'s choice';
+      row.append(tag, mv); box.appendChild(row);
+    }
     for (let i = 1; i <= cfg.lines; i++) {
       const info = lines[i]; if (!info) continue;
       const row = document.createElement('div'); row.className = 'ep-l' + (i === 1 ? ' first' : '');
@@ -272,8 +286,8 @@
       const mv = document.createElement('span'); mv.textContent = Core.pvToSan(pos, info.pv, 8).join(' ');
       row.append(sc, mv); box.appendChild(row);
     }
-    const reply = cfg.reply && top.pv[1] ? top.pv[1] : null;
-    arrows = cfg.arrow ? { best: top.pv[0], reply } : null;
+    const reply = cfg.reply && !limited && top.pv[1] ? top.pv[1] : null;
+    arrows = cfg.arrow ? { best: limited ? bestMove : top.pv[0], reply } : null;
     drawArrows();
   }
 
@@ -315,6 +329,9 @@
     if (running && !boardEl()) { stopSession('Board closed'); return; }
     if (cfg.autoStart && !running && ctx.allowed && boardEl()?.querySelector('.piece')) startSession();
   }, 800);
+
+  // Safety net: re-read the board even if a mutation was missed, so the position can never stay stale.
+  setInterval(() => { if (running) syncFromBoard(); }, 300);
 
   render();
 })();

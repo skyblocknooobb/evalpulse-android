@@ -2,7 +2,8 @@
 
 ## 3.0.0
 - Live analysis now runs on Chess.com bot games, the analysis board and practice, and pauses on human games.
-- Removed Lichess support, autoplay, personalities, time-pressure simulation and Elo-limited play.
+- Removed Lichess support, autoplay, personalities and time-pressure simulation. The Elo slider stays: it shows what a player of the chosen rating would choose.
+- Board updates are processed immediately (no debounce), two plies played between observations are tracked exactly, mid-animation boards are ignored, and a side-to-move hint that would leave the other king in check is corrected.
 - New chess core: legal move generation (perft-verified), exact FEN tracking (en passant, castling, clocks), SAN lines, checkmate/stalemate detection.
 - New HUD: evaluation bar, multi-line analysis in SAN, depth and speed, opening names, accessibility labels.
 - New offline analysis board: paste FEN or PGN, step through moves, full-game review with move classification.

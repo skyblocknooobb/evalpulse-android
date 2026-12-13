@@ -27,6 +27,8 @@ svg.graph{width:100%;height:90px;background:var(--card);border:1px solid var(--l
 <div class="err" id="err" role="alert"></div>
 <div class="boardwrap"><div class="bar" aria-hidden="true"><i id="barfill"></i></div><svg class="board" id="board" viewBox="0 0 80 80" role="img" aria-label="Chessboard"></svg></div>
 <div class="row"><button id="first" aria-label="First position">⏮</button><button id="prev" aria-label="Previous move">◀</button><button id="next" aria-label="Next move">▶</button><button id="last" aria-label="Last position">⏭</button></div>
+<label class="mute" for="elo">Play strength: <b id="eloval"></b></label>
+<input type="range" id="elo" min="800" max="3200" step="50" style="width:100%;accent-color:#22d3ee;min-height:32px">
 <div class="ev"><b id="ev" aria-live="polite">–</b><span class="mute" id="sub"></span></div>
 <div class="mute" id="open"></div>
 <div id="lines"></div>

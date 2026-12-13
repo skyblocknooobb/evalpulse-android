@@ -120,3 +120,18 @@ test('win percent and classification thresholds', () => {
   assert.equal(C.classifyLoss(0), 'best'); assert.equal(C.classifyLoss(5), 'good'); assert.equal(C.classifyLoss(12), 'inaccuracy');
   assert.equal(C.classifyLoss(25), 'mistake'); assert.equal(C.classifyLoss(45), 'blunder');
 });
+test('tracker keeps exact state when two plies happen between observations (fast play)', () => {
+  const t = C.createTracker(); let pos = P(C.START_FEN); t.update(C.placementOf(pos.board), 'w');
+  for (const u of ['e2e4', 'd7d5']) pos = C.applyMove(pos, C.findMove(pos, u));
+  const r = t.update(C.placementOf(pos.board), 'w');
+  assert.equal(r.how, 'moves'); assert.equal(C.toFen(r.pos), C.toFen(pos)); assert.equal(r.pos.turn, 'w');
+  // and a normal single move afterwards still tracks exactly
+  const m = C.findMove(pos, 'e4e5'); pos = C.applyMove(pos, m);
+  assert.equal(C.toFen(t.update(C.placementOf(pos.board), 'b').pos), C.toFen(pos));
+});
+test('a wrong side-to-move hint is corrected when the other side would be in check', () => {
+  const t = C.createTracker();
+  // White king on e1 is attacked by the black queen on h4, so it must be White to move (fool's mate position).
+  const r = t.update('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR', 'b');
+  assert.equal(r.pos.turn, 'w');
+});

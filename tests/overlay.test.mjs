@@ -33,7 +33,7 @@ const info = (w, line) => w.onNativeSfLine(line);
 test('starting analysis on a bot game sends the exact start FEN', async () => {
   const { w, calls, doc } = boot('https://www.chess.com/play/computer');
   doc.querySelector('#ep-start').click(); await tick();
-  assert.deepEqual(calls.find((c) => c[0] === 'analyze'), ['analyze', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 16, 2]);
+  assert.deepEqual(calls.find((c) => c[0] === 'analyze'), ['analyze', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 16, 2, 3200]);
 });
 
 test('engine output is shown from White\'s point of view with SAN lines and a bar', async () => {
@@ -107,4 +107,41 @@ test('settings persist and the Lichess/autoplay/personality features are gone', 
   assert.equal(JSON.parse(w.localStorage.getItem('evalpulse_v3')).depth, 20);
   const html = doc.body.innerHTML.toLowerCase();
   for (const word of ['lichess', 'autoplay', 'personality', 'panic', 'tal', 'fischer']) assert.ok(!new RegExp(`\\b${word}\\b`).test(html.replace(/<[^>]+>/g, ' ')), word);
+});
+
+test('Elo slider re-runs the analysis at that strength and shows the chosen move', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  const elo = doc.querySelector('#ep-elo'); elo.value = '2100'; elo.dispatchEvent(new w.Event('input')); elo.dispatchEvent(new w.Event('change')); await tick(50);
+  const last = calls.filter((c) => c[0] === 'analyze').pop();
+  assert.equal(last[4], 2100);
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4 e7e5'); info(w, 'bestmove g1f3 ponder d7d5'); await tick(60);
+  assert.match(doc.querySelector('#ep-lines').textContent, /≈2100.*Nf3/);
+  assert.equal(JSON.parse(w.localStorage.getItem('evalpulse_v3')).elo, 2100);
+});
+
+test('fast play: two plies between observations still gives the exact FEN and the right side to move', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR', 'd5'); await tick(60); // 1.e4 d5 seen as one update
+  const last = calls.filter((c) => c[0] === 'analyze').pop();
+  assert.equal(last[1], 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2');
+  assert.match(doc.querySelector('#ep-sub').textContent, /White to move/);
+});
+
+test('no timers delay a board update: the engine is asked immediately', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  const n = calls.filter((c) => c[0] === 'analyze').length;
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(25); // far below the old 150-260 ms debounce
+  assert.equal(calls.filter((c) => c[0] === 'analyze').length, n + 1);
+});
+
+test('a capture mid-animation (two pieces on one square) is ignored until the board settles', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  const n = calls.filter((c) => c[0] === 'analyze').length;
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4');
+  const dup = w.document.createElement('div'); dup.className = 'piece bp square-54'; w.document.querySelector('wc-chess-board').appendChild(dup); await tick(40);
+  assert.equal(calls.filter((c) => c[0] === 'analyze').length, n);
 });
