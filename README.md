@@ -81,7 +81,7 @@ assets/                                # Project screenshots
 
 ## Engine and licensing
 
-The Android wrapper source is provided under the MIT License. The Stockfish engine is a separate GPLv3-licensed component. The CI workflow downloads the upstream Stockfish 19 Android binary at build time; consult the upstream [Stockfish repository](https://github.com/official-stockfish/Stockfish) for source, license, and distribution obligations.
+The inspected repository revision does not contain a root-level LICENSE file, so the wrapper's licensing terms are not asserted here. Before redistributing the wrapper source, the maintainers should add the license they are authorized to grant. Stockfish is a separate GPLv3-licensed component; the CI workflow downloads the upstream Stockfish 19 Android binary at build time. Consult the upstream [Stockfish repository](https://github.com/official-stockfish/Stockfish) for source, license, and distribution obligations.
 
 ## Contributing
 
