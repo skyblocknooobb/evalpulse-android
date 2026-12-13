@@ -19,7 +19,7 @@ EvalPulse embeds Stockfish locally and presents a compact analysis HUD alongside
 - FEN snapshot export for copying a detected board position.
 - No account sign-in to EvalPulse and no external engine-analysis API.
 
-Lichess integration, move autoplay, simulated-human pacing, and personality-style move selection have been removed. EvalPulse does not automate moves or attempt to disguise engine assistance.
+Move autoplay, simulated-human pacing, and personality-style move selection have been removed. EvalPulse does not automate moves or attempt to disguise engine assistance.
 
 ## Screenshots
 
