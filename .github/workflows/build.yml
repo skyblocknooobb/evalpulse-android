@@ -2,7 +2,7 @@ name: Build EvalPulse APK
 
 on:
   push:
-    branches: [ "main", "working" ]
+    branches: [ "main", "working", "chatgpt" ]
   pull_request:
     branches: [ "main", "working" ]
 
@@ -56,6 +56,9 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
             echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
           fi
+
+      - name: Validate overlay JavaScript
+        run: node --check app/src/main/assets/overlay.js
 
       - name: Build Signed Release APK
         env:
