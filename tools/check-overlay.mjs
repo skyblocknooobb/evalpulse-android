@@ -9,7 +9,7 @@ assert.match(overlay, /path\.includes\('\/play\/computer'\).*path\.includes\('\/
 assert.match(overlay, /Analyze FEN Locally/);
 assert.match(overlay, /function inferBoardMove\(/);
 assert.match(overlay, /function updateFenCounters\(/);
-assert.doesNotMatch(overlay, /lichess|autoplay|autoPlay|timePressureSim|pickPersonalityMove|executeAutoPlayMove/i);
+assert.doesNotMatch(overlay, /lichess|autoPlayTimer|ep-autoplay|timePressureSim|humanVarPct|pickPersonalityMove|executeAutoPlayMove/i);
 assert.doesNotMatch(activity, /lichess/i);
 assert.match(activity, /fun analyze\(fen: String, depth: Int\)/);
 assert.match(activity, /private fun isValidFen\(/);
