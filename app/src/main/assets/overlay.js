@@ -1,22 +1,14 @@
 (function() {
-  if (window.__epV25Injected) return;
-  window.__epV25Injected = true;
+  if (window.__epV3Injected) return;
+  window.__epV3Injected = true;
 
-  const STORE = 'evalpulse_v25_cfg';
+  const STORE = 'evalpulse_v3_cfg';
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
 
   let running = false;
-  let targetElo = cfg.elo ?? 1600;
-  let isMaxElo = cfg.isMaxElo ?? false;
   let targetDepth = cfg.depth ?? 14;
-  let activeStyle = cfg.style ?? 'best';
   let showThreat = cfg.showThreat ?? true;
-  let autoStart = cfg.autoStart ?? false;
-  let autoPlay = cfg.autoPlay ?? false;
-  let autoDelaySec = cfg.autoDelaySec ?? 1.2;
-  let humanVarPct = cfg.humanVarPct ?? 35;
-  let timePressureSim = cfg.timePressureSim ?? true;
   let engineThreads = cfg.threads ?? 2;
   let engineHash = cfg.hash ?? 32;
 
@@ -32,14 +24,11 @@
   let pvCandidates = {};
   let boardObserver = null;
   let debounceTimer = null;
-  let autoPlayTimer = null;
 
   function saveCfg() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
-        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct,
-        timePressureSim, threads: engineThreads, hash: engineHash
+        depth: targetDepth, showThreat, threads: engineThreads, hash: engineHash
       }));
     } catch {}
   }
@@ -145,7 +134,6 @@
       </div>
       <div class="ep-tabs">
         <button class="ep-tab act" data-t="analyze">Analyze</button>
-        <button class="ep-tab" data-t="auto">Auto</button>
         <button class="ep-tab" data-t="config">Config</button>
         <button class="ep-tab" data-t="about">About</button>
       </div>
@@ -154,26 +142,9 @@
 
     <div class="ep-pane act" id="pane-analyze">
       <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
-      <div class="ep-row2">
+      <div class="ep-row2" style="grid-template-columns:1fr;">
         <div class="ep-field">
-          <span class="ep-lbl">Personality</span>
-          <select class="ep-sel" id="ep-style">
-            <option value="best" ${activeStyle==='best'?'selected':''}>Engine Best</option>
-            <option value="human" ${activeStyle==='human'?'selected':''}>Human Realistic</option>
-            <option value="tal" ${activeStyle==='tal'?'selected':''}>Mikhail Tal</option>
-            <option value="magnus" ${activeStyle==='magnus'?'selected':''}>Magnus Positional</option>
-            <option value="fischer" ${activeStyle==='fischer'?'selected':''}>Bobby Fischer</option>
-            <option value="karpov" ${activeStyle==='karpov'?'selected':''}>Anatoly Karpov</option>
-            <option value="trickster" ${activeStyle==='trickster'?'selected':''}>Trickster / Trap</option>
-            <option value="bullet" ${activeStyle==='bullet'?'selected':''}>Speed / Bullet</option>
-          </select>
-        </div>
-        <div class="ep-field">
-          <span class="ep-lbl">Elo (3200=Max)</span>
-          <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${isMaxElo ? 3200 : targetElo}">
-        </div>
-        <div class="ep-field">
-          <span class="ep-lbl">Depth (1-30)</span>
+          <span class="ep-lbl">Analysis Depth (1-30)</span>
           <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${targetDepth}">
         </div>
       </div>
@@ -182,32 +153,8 @@
           <span class="ep-mv" id="ep-mv">Ready</span>
           <span class="ep-ev" id="ep-ev">+0.3</span>
         </div>
-        <div class="ep-rs" id="ep-rs">Open a game on Chess.com / Lichess and tap Start.</div>
+        <div class="ep-rs" id="ep-rs">Open a Chess.com computer game or analysis board, then tap Start.</div>
         <div class="ep-th" id="ep-th"></div>
-      </div>
-    </div>
-
-    <div class="ep-pane" id="pane-auto">
-      <div class="ep-chk-row">
-        <span>Enable Autoplay Moves</span>
-        <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
-      </div>
-      <div class="ep-chk-row">
-        <span>Time-Pressure Panic (&lt;2m / &lt;1m)</span>
-        <input type="checkbox" id="ep-timepress" ${timePressureSim?'checked':''}>
-      </div>
-      <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
-        <div class="ep-field">
-          <span class="ep-lbl">Base Delay (sec)</span>
-          <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${autoDelaySec}">
-        </div>
-        <div class="ep-field">
-          <span class="ep-lbl">Human Pacing Var %</span>
-          <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${humanVarPct}">
-        </div>
-      </div>
-      <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-        <b>Time-Pressure Panic:</b> Under 2:00, moves speed up and allow inaccuracies. Under 1:00, moves snap rapidly with higher blunder risk.
       </div>
     </div>
 
@@ -232,10 +179,6 @@
         </div>
       </div>
       <div class="ep-chk-row">
-        <span>Auto-Start on Board Detected</span>
-        <input type="checkbox" id="ep-autostart" ${autoStart?'checked':''}>
-      </div>
-      <div class="ep-chk-row">
         <span>Opponent Threat Arrow</span>
         <input type="checkbox" id="ep-showthr" ${showThreat?'checked':''}>
       </div>
@@ -243,24 +186,15 @@
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <h4>⚡ EvalPulse v2.5 Final</h4>
-        <p style="margin:2px 0 6px 0;">Native Android chess companion with Stockfish 19, Pondering, Lichess support, &amp; Time-Pressure Panic simulation.</p>
-        <h4>🎨 Arrow Legend</h4>
-        <ul style="margin:0 0 6px 16px; padding:0;">
-          <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality &amp; clock state.</li>
-          <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
-          <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
+        <h4>EvalPulse v3</h4>
+        <p>Chess.com companion for local Stockfish analysis on computer games and analysis boards. Engine assistance is unavailable in human live games.</p>
+        <h4>Analysis</h4>
+        <ul style="margin:0 0 6px 16px;padding:0;">
+          <li>Cyan arrow: Stockfish principal move.</li>
+          <li>Green arrow: alternate engine line.</li>
+          <li>Red dashed arrow: expected opponent reply.</li>
         </ul>
-        <h4>⏱️ Autoplay &amp; Time-Pressure Tiers</h4>
-        <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Base Delay &amp; Pacing Var %:</b> Average move wait time with natural random jitter.</li>
-          <li><b>&lt; 2:00 Time Trouble:</b> Cuts delay by ~40% and introduces occasional inaccuracies.</li>
-          <li><b>&lt; 1:00 Panic Scramble:</b> Cuts delay by ~70% with erratic pacing and realistic scramble mistakes/blunders.</li>
-        </ul>
-        <h4>🧠 Playstyle Personalities</h4>
-        <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Engine Best / Human Realistic / Mikhail Tal / Magnus / Fischer / Karpov / Trickster / Bullet</b></li>
-        </ul>
+        <p>No autoplay, simulated human behavior, or clock-based move manipulation is included. Use engine assistance only where platform rules permit it.</p>
       </div>
     </div>
 
@@ -301,22 +235,10 @@
   });
   hdr.addEventListener('pointerup', () => { drag = null; });
 
-  document.getElementById('ep-style').onchange = e => { activeStyle = e.target.value; saveCfg(); };
-  document.getElementById('ep-elo').onchange = e => {
-    let v = parseInt(e.target.value, 10) || 1600;
-    if (v >= 3200) { isMaxElo = true; targetElo = 3650; e.target.value = 3200; }
-    else { isMaxElo = false; targetElo = Math.max(800, Math.min(3190, v)); e.target.value = targetElo; }
-    saveCfg();
-  };
   document.getElementById('ep-dep').onchange = e => {
     targetDepth = Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 14));
     e.target.value = targetDepth; saveCfg();
   };
-  document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
-  document.getElementById('ep-timepress').onchange = e => { timePressureSim = e.target.checked; saveCfg(); };
-  document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
-  document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
-  document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
   document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
   document.getElementById('ep-threads').onchange = e => {
     engineThreads = parseInt(e.target.value, 10);
