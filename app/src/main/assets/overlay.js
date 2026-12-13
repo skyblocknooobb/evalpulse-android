@@ -15,6 +15,7 @@
   let playerColor = 'w';
   let currentSide = 'w';
   let lastPlacement = '';
+  let lastGrid = null;
   let epSquare = '-';
   let halfMoveClock = 0;
   let fullMoveNumber = 1;
@@ -252,86 +253,12 @@
   };
 
   function getBoardElement() {
-    return document.querySelector('wc-chess-board') || document.querySelector('cg-board');
+    return document.querySelector('wc-chess-board');
   }
 
-  function getPlayerClockSeconds() {
-    const clockEl = document.querySelector('.clock-player-component.player-bottom .clock-time-monospace') ||
-                    document.querySelector('.clock-bottom .clock-time-monospace') ||
-                    document.querySelector('.rclock-bottom .time') ||
-                    document.querySelector('.clock-bottom');
-    if (!clockEl) return 999;
-    const txt = clockEl.textContent.trim().replace(/\s+/g, '');
-    if (txt.includes(':')) {
-      const parts = txt.split(':').map(Number);
-      if (parts.some(isNaN)) return 999;
-      return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
-    }
-    const sec = parseFloat(txt);
-    return isNaN(sec) ? 999 : sec;
-  }
-
-  function getTimePressureTier() {
-    if (!timePressureSim) return 'normal';
-    const secs = getPlayerClockSeconds();
-    if (secs < 60) return 'panic';     // Under 1 minute
-    if (secs < 120) return 'trouble';  // Under 2 minutes
-    return 'normal';
-  }
-
-  function executeAutoPlayMove(uci) {
-    clearTimeout(autoPlayTimer);
-    if (!autoPlay || !running || !uci || uci.length < 4) return;
-    const board = getBoardElement();
-    if (!board) return;
-
-    const tier = getTimePressureTier();
-    let effectiveDelay = autoDelaySec;
-    let effectiveVar = humanVarPct;
-
-    if (tier === 'panic') {
-      effectiveDelay = Math.max(0.25, autoDelaySec * 0.30);
-      effectiveVar = Math.min(80, humanVarPct + 25);
-    } else if (tier === 'trouble') {
-      effectiveDelay = Math.max(0.45, autoDelaySec * 0.60);
-      effectiveVar = Math.min(80, humanVarPct + 12);
-    }
-
-    const jitter = 1 + ((Math.random() * 2 - 1) * (effectiveVar / 100));
-    const waitMs = Math.max(160, Math.round(effectiveDelay * 1000 * jitter));
-
-    autoPlayTimer = setTimeout(() => {
-      if (!running || !autoPlay) return;
-      const rect = board.getBoundingClientRect();
-      const flipped = board.classList.contains('flipped');
-      const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
-      let fx = m[uci[0]], fy = parseInt(uci[1], 10) - 1;
-      let tx = m[uci[2]], ty = parseInt(uci[3], 10) - 1;
-      if (flipped) { fx = 7 - fx; fy = 7 - fy; tx = 7 - tx; ty = 7 - ty; }
-
-      const sqW = rect.width / 8, sqH = rect.height / 8;
-      const x1 = rect.left + (fx + 0.5) * sqW, y1 = rect.top + (7 - fy + 0.5) * sqH;
-      const x2 = rect.left + (tx + 0.5) * sqW, y2 = rect.top + (7 - ty + 0.5) * sqH;
-
-      const fire = (type, x, y) => {
-        const el = document.elementFromPoint(x, y) || board;
-        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1 }));
-        el.dispatchEvent(new MouseEvent(type.replace('pointer', 'mouse'), { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-      };
-
-      fire('pointerdown', x1, y1);
-      fire('pointerup', x1, y1);
-      setTimeout(() => {
-        fire('pointerdown', x2, y2);
-        fire('pointerup', x2, y2);
-        if (uci.length === 5) {
-          setTimeout(() => {
-            const promo = document.querySelector(`.promotion-piece.${playerColor}${uci[4]}`);
-            promo?.click();
-          }, 140);
-        }
-      }, 70);
-    }, waitMs);
+  function isAllowedAnalysisContext() {
+    const path = location.pathname.toLowerCase();
+    return path.includes('/play/computer') || path.includes('/analysis');
   }
 
   function getBoardGrid() {
@@ -416,98 +343,50 @@
     return fallback;
   }
 
-  function buildFen(grid, side) {
-    if (grid[7][4] !== 'K') { castlingState.K = false; castlingState.Q = false; }
-    if (grid[7][7] !== 'R') castlingState.K = false;
-    if (grid[7][0] !== 'R') castlingState.Q = false;
-    if (grid[0][4] !== 'k') { castlingState.k = false; castlingState.q = false; }
-    if (grid[0][7] !== 'r') castlingState.k = false;
-    if (grid[0][0] !== 'r') castlingState.q = false;
-    let c = '';
-    if (castlingState.K) c += 'K';
-    if (castlingState.Q) c += 'Q';
-    if (castlingState.k) c += 'k';
-    if (castlingState.q) c += 'q';
-    return `${gridToPlacement(grid)} ${side} ${c || '-'} ${epSquare} ${halfMoveClock} ${fullMoveNumber}`;
+  function inferBoardMove(before, after) {
+    if (!before || !after) return null;
+    const removed = [], added = [];
+    for (let r=0;r<8;r++) for (let f=0;f<8;f++) {
+      const a=before[r][f], b=after[r][f];
+      if (a !== b) {
+        if (a) removed.push({r,f,piece:a});
+        if (b) added.push({r,f,piece:b});
+      }
+    }
+    const from = removed.find(x => added.some(y => y.piece.toLowerCase() === x.piece.toLowerCase()));
+    if (!from) return null;
+    const to = added.find(x => x.piece.toLowerCase() === from.piece.toLowerCase());
+    if (!to) return null;
+    return { from, to, side: from.piece === from.piece.toUpperCase() ? 'w' : 'b',
+      capture: Boolean(before[to.r][to.f]) || (from.piece.toLowerCase() === 'p' && from.f !== to.f) };
   }
 
-  function pickPersonalityMove(list, grid) {
-    const top = list[0];
-    const tier = getTimePressureTier();
-
-    // Time-pressure inaccuracy & blunder injection (<2m and <1m)
-    if (tier !== 'normal' && list.length > 1) {
-      const roll = Math.random();
-      if (tier === 'panic' && roll < 0.55) {
-        // Under 1m: pick from MultiPV 2-4 within 260cp (allows mistakes/blunders without instant mate-in-1 suicide)
-        const pool = list.slice(1).filter(c => (top.cp - c.cp) <= 260 && (c.mate === null || c.mate > -2));
-        if (pool.length > 0) {
-          const chosen = pool[Math.floor(Math.random() * pool.length)];
-          const loss = top.cp - chosen.cp;
-          const tag = loss > 140 ? 'Panic Blunder (<1m)' : 'Panic Mistake (<1m)';
-          return { cand: chosen, note: tag };
-        }
-      } else if (tier === 'trouble' && roll < 0.35) {
-        // Under 2m: pick MultiPV 2 or 3 within 115cp (simulates rushed inaccuracies)
-        const pool = list.slice(1, 3).filter(c => (top.cp - c.cp) <= 115 && c.mate === null);
-        if (pool.length > 0) {
-          const chosen = pool[Math.floor(Math.random() * pool.length)];
-          return { cand: chosen, note: 'Time Trouble Inaccuracy (<2m)' };
-        }
-      }
+  function updateFenCounters(move) {
+    const piece = move.from.piece.toLowerCase();
+    const fromRank = 8 - move.from.r, toRank = 8 - move.to.r;
+    const fromSquare = 'abcdefgh'[move.from.f] + fromRank;
+    const toSquare = 'abcdefgh'[move.to.f] + toRank;
+    epSquare = piece === 'p' && Math.abs(fromRank - toRank) === 2
+      ? 'abcdefgh'[move.from.f] + ((fromRank + toRank) / 2) : '-';
+    halfMoveClock = piece === 'p' || move.capture ? 0 : halfMoveClock + 1;
+    if (move.side === 'b') fullMoveNumber++;
+    if (piece === 'k') {
+      if (move.side === 'w') { castlingState.K=false; castlingState.Q=false; }
+      else { castlingState.k=false; castlingState.q=false; }
     }
+    if (fromSquare === 'h1' || (move.capture && toSquare === 'h1')) castlingState.K=false;
+    if (fromSquare === 'a1' || (move.capture && toSquare === 'a1')) castlingState.Q=false;
+    if (fromSquare === 'h8' || (move.capture && toSquare === 'h8')) castlingState.k=false;
+    if (fromSquare === 'a8' || (move.capture && toSquare === 'a8')) castlingState.q=false;
+  }
 
-    if (activeStyle === 'best' || list.length === 1) {
-      const suffix = tier === 'panic' ? ' · Panic (<1m)' : (tier === 'trouble' ? ' · Rushed (<2m)' : '');
-      return { cand: top, note: 'Engine Top Line' + suffix };
-    }
-
-    const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
-    let best = { cand: top, score: -9999, note: '' };
-
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      const drop = top.cp - c.cp;
-      const ff = m[c.move[0]], fr = 8 - parseInt(c.move[1], 10);
-      const tf = m[c.move[2]], tr = 8 - parseInt(c.move[3], 10);
-      const pc = (grid?.[fr]?.[ff] || 'p').toLowerCase();
-      const isCap = Boolean(grid?.[tr]?.[tf]);
-      const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
-      const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
-      let bonus = 0, note = '';
-
-      if (activeStyle === 'tal') {
-        if (drop > 125) continue;
-        if (isCap) bonus += 50; if (isFwd) bonus += 35; if (isCenter) bonus += 25;
-        note = 'Tal: Sharp initiative';
-      } else if (activeStyle === 'magnus') {
-        if (drop > 65) continue;
-        if (pc === 'k' || pc === 'r' || isCenter) bonus += 35;
-        note = 'Magnus: Endgame & squeeze';
-      } else if (activeStyle === 'fischer') {
-        if (drop > 55) continue;
-        if (isCenter) bonus += 40; if (pc === 'b' || pc === 'n') bonus += 25;
-        note = 'Fischer: Classical central play';
-      } else if (activeStyle === 'karpov') {
-        if (drop > 65) continue;
-        if (!isCap && isCenter) bonus += 45;
-        note = 'Karpov: Prophylactic restriction';
-      } else if (activeStyle === 'trickster') {
-        if (drop > 115) continue;
-        if (pc === 'n' || pc === 'q') bonus += 45;
-        note = 'Trickster: Tactical complications';
-      } else if (activeStyle === 'bullet') {
-        if (drop > 95) continue;
-        if (isCap || isFwd) bonus += 40;
-        note = 'Bullet: Practical tempo move';
-      } else {
-        if (drop > 85) continue;
-        if (pc === 'n' || pc === 'b' || isCenter) bonus += 30;
-        note = 'Human: Natural development';
-      }
-      if (c.cp + bonus > best.score) best = { cand: c, score: c.cp + bonus, note };
-    }
-    return { cand: best.cand, note: best.note || 'Engine Top Line' };
+  function buildFen(grid, side) {
+    let rights = '';
+    if (castlingState.K && grid[7][4] === 'K' && grid[7][7] === 'R') rights += 'K';
+    if (castlingState.Q && grid[7][4] === 'K' && grid[7][0] === 'R') rights += 'Q';
+    if (castlingState.k && grid[0][4] === 'k' && grid[0][7] === 'r') rights += 'k';
+    if (castlingState.q && grid[0][4] === 'k' && grid[0][0] === 'r') rights += 'q';
+    return `${gridToPlacement(grid)} ${side} ${rights || '-'} ${epSquare} ${halfMoveClock} ${fullMoveNumber}`;
   }
 
   function drawArrows(primary, engineTop, threat, flipped) {
@@ -576,7 +455,7 @@
 
       if (currentSide === playerColor) {
         const g = getBoardGrid();
-        const picked = pickPersonalityMove(list, g);
+        const picked = { cand: list[0], note: 'Stockfish best line' };
         const chosen = picked.cand;
         const mvText = `${chosen.move.slice(0,2)} → ${chosen.move.slice(2,4)}`;
         document.getElementById('ep-mv').textContent = mvText;
@@ -584,7 +463,6 @@
         document.getElementById('ep-rs').textContent = `${picked.note} · ${chosen.move}`;
         document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}` : '';
         drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
-        executeAutoPlayMove(chosen.move);
       } else {
         document.getElementById('ep-mv').textContent = 'Opponent turn';
         document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
@@ -595,7 +473,7 @@
           const g = getBoardGrid();
           if (g) {
             const fen = buildFen(g, currentSide);
-            NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo, true);
+            NativeStockfish.analyze(fen, targetDepth);
           }
         }
       }
@@ -604,24 +482,28 @@
 
   function startEngineSession() {
     const board = getBoardElement();
-    if (!board) return false;
+    if (!board || !isAllowedAnalysisContext()) return false;
     running = true;
     const btn = document.getElementById('ep-start');
     btn.textContent = '■ Stop Analysis';
     btn.classList.add('stop');
 
     playerColor = board.classList.contains('flipped') ? 'b' : 'w';
-    castlingState = { K: true, Q: true, k: true, q: true };
+    const initial = getBoardGrid();
+    const isInitialPosition = initial && gridToPlacement(initial) === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+    castlingState = isInitialPosition ? { K: true, Q: true, k: true, q: true } : { K: false, Q: false, k: false, q: false };
     epSquare = '-';
     halfMoveClock = 0;
     fullMoveNumber = 1;
+    lastGrid = initial ? initial.map(row => row.slice()) : null;
 
     const g = getBoardGrid();
     if (g) {
+      lastGrid = g.map(row => row.slice());
       lastPlacement = gridToPlacement(g);
       currentSide = detectLastMoveAndTurn(g, playerColor);
       pvCandidates = {};
-      NativeStockfish.analyze(buildFen(g, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
+      NativeStockfish.analyze(buildFen(g, currentSide), targetDepth);
     }
 
     boardObserver?.disconnect();
@@ -636,17 +518,17 @@
         const np = gridToPlacement(ng);
         if (np === lastPlacement) return;
 
-        epSquare = '-';
-        if (Math.abs(lastPlacement.length - np.length) > 0) halfMoveClock = 0; else halfMoveClock++;
-        fullMoveNumber++;
-
+        const previousGrid = lastGrid;
+        const move = inferBoardMove(previousGrid, ng);
+        if (move) updateFenCounters(move);
+        lastGrid = ng.map(row => row.slice());
         lastPlacement = np;
-        currentSide = detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
+        currentSide = move ? (move.side === 'w' ? 'b' : 'w') : detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
 
         document.getElementById('ep-arrow-svg')?.remove();
         activeArrows.primary = null;
         pvCandidates = {};
-        NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
+        NativeStockfish.analyze(buildFen(ng, currentSide), targetDepth);
       }, 260);
     });
     boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
@@ -655,7 +537,6 @@
 
   function stopEngineSession() {
     running = false;
-    clearTimeout(autoPlayTimer);
     boardObserver?.disconnect();
     NativeStockfish.stop();
     document.getElementById('ep-arrow-svg')?.remove();
@@ -669,12 +550,7 @@
 
   document.getElementById('ep-start').onclick = () => {
     if (running) stopEngineSession();
-    else if (!startEngineSession()) alert('Open a game board on Chess.com / Lichess first!');
+    else if (!startEngineSession()) alert('Open a Chess.com computer game or analysis board first. Engine analysis is disabled in human live games.');
   };
 
-  setInterval(() => {
-    if (autoStart && !running && getBoardElement()?.querySelector('.piece, piece')) {
-      startEngineSession();
-    }
-  }, 1200);
 })();
