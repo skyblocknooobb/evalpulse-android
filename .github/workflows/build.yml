@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,6 +41,8 @@ jobs:
           test -n "$engine"
           install -m 0755 "$engine" app/src/main/jniLibs/arm64-v8a/libstockfish19.so
           test "$(stat -c%s app/src/main/jniLibs/arm64-v8a/libstockfish19.so)" -gt 1000000
+      - name: Validate overlay JavaScript syntax
+        run: node --check app/src/main/assets/overlay.js
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Run Android lint
