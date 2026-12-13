@@ -247,7 +247,8 @@
 
   function renderEvaluation(candidate, depth, nodes) {
     const whiteCp = state.currentSide === 'b' ? -candidate.cp : candidate.cp;
-    const score = candidate.mate !== null ? (candidate.mate > 0 ? '+' : '−') + 'M' + Math.abs(candidate.mate) :
+    const whiteMate = state.currentSide === 'b' && candidate.mate !== null ? -candidate.mate : candidate.mate;
+    const score = candidate.mate !== null ? (whiteMate > 0 ? '+' : '−') + 'M' + Math.abs(whiteMate) :
       (whiteCp > 0 ? '+' : '') + (whiteCp / 100).toFixed(1);
     $('ep-score').textContent = score;
     $('ep-depth').textContent = 'Depth ' + depth + (nodes ? ' · ' + Number(nodes).toLocaleString() + ' nodes' : '');
