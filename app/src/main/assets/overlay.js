@@ -118,6 +118,12 @@
     return out;
   }).join('/');
 
+  function normalizeSquare(value) {
+    if (/^[a-h][1-8]$/.test(value)) return value;
+    if (/^[1-8][1-8]$/.test(value)) return 'abcdefgh'[Number(value[0]) - 1] + value[1];
+    return '';
+  }
+
   function readBoard() {
     const board = boardElement();
     if (!board || board.querySelector('.dragging')) return null;
@@ -127,7 +133,7 @@
       let color = '', kind = '', square = '';
       for (const cls of piece.classList) {
         if (/^[wb][prnbqk]$/i.test(cls)) { color = cls[0].toLowerCase(); kind = cls[1].toLowerCase(); }
-        if (cls.startsWith('square-')) square = cls.slice(7);
+        if (cls.startsWith('square-')) square = normalizeSquare(cls.slice(7));
       }
       if (!kind) {
         color = piece.classList.contains('white') ? 'w' : (piece.classList.contains('black') ? 'b' : '');
@@ -160,8 +166,8 @@
       for (const node of board.querySelectorAll('.highlight, .selected')) {
         const cls = Array.from(node.classList).find(value => value.startsWith('square-'));
         if (!cls) continue;
-        const sq = cls.slice(7);
-        if (!/^[a-h][1-8]$/.test(sq)) continue;
+        const sq = normalizeSquare(cls.slice(7));
+        if (!sq) continue;
         const piece = grid[7 - Number(sq[1])][sq.charCodeAt(0) - 97];
         if (piece) return piece === piece.toUpperCase() ? 'b' : 'w';
       }
