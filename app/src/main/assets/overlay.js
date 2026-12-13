@@ -4,7 +4,20 @@
   window.__evalPulseChessComV3 = true;
 
   const STORAGE_KEY = 'evalpulse_chesscom_v3';
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (_) { return {}; } })();
+  const saved = (() => {
+    try {
+      const current = localStorage.getItem(STORAGE_KEY);
+      if (current) return JSON.parse(current);
+      const legacy = JSON.parse(localStorage.getItem('evalpulse_v25_cfg') || '{}');
+      return {
+        elo: legacy.isMaxElo ? 3200 : legacy.elo,
+        depth: legacy.depth,
+        threads: legacy.threads,
+        hash: legacy.hash,
+        showThreat: legacy.showThreat
+      };
+    } catch (_) { return {}; }
+  })();
   const state = {
     running: false,
     elo: Math.max(800, Math.min(3200, Number(saved.elo) || 1600)),
