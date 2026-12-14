@@ -1,63 +1,71 @@
 package com.skyblocknooobb.evalpulse
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import java.io.BufferedReader
-import java.io.BufferedWriter
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import kotlin.math.pow
-import kotlin.math.roundToInt
+import org.json.JSONObject
 
+/**
+ * Hosts Chess.com in a WebView, injects the EvalPulse overlay and exposes a small, validated bridge to a local
+ * Stockfish process. An offline analysis board (assets/analysis.html) shares the same bridge.
+ */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private var sfProcess: java.lang.Process? = null
-    private var sfWriter: BufferedWriter? = null
-    private var sfReader: BufferedReader? = null
+    private lateinit var engine: StockfishEngine
+    private lateinit var openings: OpeningBook
+    @Volatile private var pendingPgn: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = Color.parseColor("#131A26")
-        window.navigationBarColor = Color.parseColor("#131A26")
+        window.statusBarColor = Color.parseColor(BG)
+        window.navigationBarColor = Color.parseColor(BG)
 
-        startNativeStockfish()
+        openings = OpeningBook(applicationContext)
+        engine = StockfishEngine("${applicationInfo.nativeLibraryDir}/libstockfish19.so", ::deliverEngineLine)
+        engine.start()
+
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#131A26"))
+            setBackgroundColor(Color.parseColor(BG))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.databaseEnabled = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.allowContentAccess = false
+            // Chess.com's Google sign-in rejects the "; wv" WebView marker, so it is removed for login compatibility.
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
             webChromeClient = WebChromeClient()
-
-            addJavascriptInterface(StockfishBridge(), "NativeStockfish")
-
+            addJavascriptInterface(Bridge(), "NativeStockfish")
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val scheme = request.url.scheme
+                    return scheme != "https" && scheme != "file" // block intent:, market:, http: downgrades
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
                     super.onPageFinished(view, url)
-                    if (url != null && (url.contains("chess.com") || url.contains("lichess.org"))) {
-                        injectEvalPulse(view)
-                    }
+                    if (url != null && isChessCom(url)) inject(view, "chess-core.js", "overlay.js")
                 }
             }
         }
-
         setContentView(webView)
-        webView.loadUrl("https://www.chess.com/play")
+        webView.loadUrl(START_URL)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -66,98 +74,92 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun startNativeStockfish() {
-        try {
-            val libPath = "${applicationInfo.nativeLibraryDir}/libstockfish19.so"
-            sfProcess = ProcessBuilder(libPath).redirectErrorStream(true).start()
-            sfWriter = BufferedWriter(OutputStreamWriter(sfProcess!!.outputStream))
-            sfReader = BufferedReader(InputStreamReader(sfProcess!!.inputStream))
-
-            sendUci("uci")
-            sendUci("setoption name Hash value 32")
-            sendUci("setoption name Threads value 2")
-            sendUci("isready")
-
-            Thread {
-                try {
-                    while (true) {
-                        val line = sfReader?.readLine() ?: break
-                        val escaped = line.replace("\\", "\\\\").replace("'", "\\'")
-                        runOnUiThread {
-                            webView.evaluateJavascript("window.onNativeSfLine && window.onNativeSfLine('$escaped');", null)
-                        }
-                    }
-                } catch (_: Exception) {}
-            }.start()
-        } catch (_: Exception) {}
+    private fun isChessCom(url: String): Boolean {
+        val host = Uri.parse(url).host ?: return false
+        return host == "chess.com" || host.endsWith(".chess.com")
     }
 
-    private fun sendUci(cmd: String) {
+    private fun inject(view: WebView, vararg assets: String) {
         try {
-            sfWriter?.write("$cmd\n")
-            sfWriter?.flush()
-        } catch (_: Exception) {}
+            val js = assets.joinToString("\n") { name -> this.assets.open(name).bufferedReader().use { it.readText() } }
+            view.evaluateJavascript(js, null)
+        } catch (e: Exception) {
+            android.util.Log.e("EvalPulse", "Overlay injection failed", e)
+        }
     }
 
-    inner class StockfishBridge {
+    private fun deliverEngineLine(line: String) {
+        runOnUiThread {
+            if (isDestroyed || isFinishing) return@runOnUiThread
+            webView.evaluateJavascript("window.onNativeSfLine&&window.onNativeSfLine(${JSONObject.quote(line)});", null)
+        }
+    }
+
+    /** Methods callable from page JavaScript. Every argument is validated: pages are untrusted input. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun engineAvailable(): Boolean = engine.available
+
+        @JavascriptInterface
+        fun analyze(fen: String, depth: Int, multiPv: Int, elo: Int) {
+            if (BridgeGuard.isValidFen(fen)) engine.search(fen, depth, multiPv, elo)
+        }
+
+        @JavascriptInterface
+        fun stop() = engine.cancel()
+
         @JavascriptInterface
         fun setOption(name: String, value: String) {
-            sendUci("setoption name $name value $value")
+            BridgeGuard.optionCommand(name, value)?.let { engine.setOption(it) }
         }
 
         @JavascriptInterface
-        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean, isPonder: Boolean) {
-            if (!isPonder) sendUci("stop")
-            val multiPv = if (style != "best") 4 else 1
-            sendUci("setoption name MultiPV value $multiPv")
+        fun opening(key: String): String = if (BridgeGuard.isValidOpeningKey(key)) openings.lookup(key) else ""
 
-            val maxTime = when {
-                depth <= 10 -> 180
-                depth <= 18 -> 420
-                depth <= 24 -> 900
-                else -> 1800
-            }
-
-            val goCmd = if (isPonder) "go ponder depth $depth" else "go depth $depth movetime $maxTime"
-
-            if (isMaxElo || elo >= 3200 || style != "best") {
-                sendUci("setoption name UCI_LimitStrength value false")
-                sendUci("setoption name Skill Level value 20")
-                sendUci("position fen $fen")
-                sendUci(goCmd)
-            } else if (elo >= 1320) {
-                sendUci("setoption name UCI_LimitStrength value true")
-                sendUci("setoption name UCI_Elo value $elo")
-                sendUci("position fen $fen")
-                sendUci(goCmd)
-            } else {
-                val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
-                val skill = (ratio * 3f).roundToInt()
-                val nodes = (50 + ratio.pow(2) * 1200).roundToInt()
-                sendUci("setoption name UCI_LimitStrength value false")
-                sendUci("setoption name Skill Level value $skill")
-                sendUci("position fen $fen")
-                sendUci(if (isPonder) "go ponder nodes $nodes" else "go nodes $nodes")
-            }
+        /** Hands a game from the live HUD to the offline board; consumed once by [takePendingPgn]. */
+        @JavascriptInterface
+        fun setPendingPgn(pgn: String) {
+            if (BridgeGuard.isValidPgnText(pgn)) pendingPgn = pgn
         }
 
         @JavascriptInterface
-        fun stop() {
-            sendUci("stop")
+        fun takePendingPgn(): String {
+            val pgn = pendingPgn
+            pendingPgn = ""
+            return pgn
+        }
+
+        @JavascriptInterface
+        fun restartEngine() {
+            engine.stop()
+            engine.start()
+        }
+
+        @JavascriptInterface
+        fun openAnalysis() {
+            runOnUiThread { webView.loadUrl("file:///android_asset/analysis.html") }
+        }
+
+        @JavascriptInterface
+        fun openChessCom() {
+            runOnUiThread { webView.loadUrl(START_URL) }
         }
     }
 
-    private fun injectEvalPulse(view: WebView?) {
-        try {
-            val jsCode = assets.open("overlay.js").bufferedReader().use { it.readText() }
-            view?.evaluateJavascript(jsCode, null)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+    override fun onStop() {
+        engine.cancel()
+        super.onStop()
     }
 
     override fun onDestroy() {
-        sfProcess?.destroy()
+        engine.stop()
+        webView.removeJavascriptInterface("NativeStockfish")
+        webView.destroy()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val BG = "#111827"
+        const val START_URL = "https://www.chess.com/play/computer"
     }
 }
