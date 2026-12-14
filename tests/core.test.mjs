@@ -135,3 +135,11 @@ test('a wrong side-to-move hint is corrected when the other side would be in che
   const r = t.update('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR', 'b');
   assert.equal(r.pos.turn, 'w');
 });
+test('PGN export round-trips through the parser, including custom start positions and Black-first lines', () => {
+  const r = C.parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  const pgn = C.toPgn(C.START_FEN, r.moves.map((m) => m.san));
+  const back = C.parsePgn(pgn); assert.equal(back.error, null); assert.deepEqual(back.moves.map((m) => m.san), r.moves.map((m) => m.san));
+  const fen = '4k3/8/8/8/8/8/4P3/4K3 b - - 0 7';
+  const p2 = C.toPgn(fen, ['Kd7', 'e4']); assert.match(p2, /\[FEN "4k3/); assert.match(p2, /7\.\.\. Kd7 8\. e4/);
+  assert.deepEqual(C.parsePgn(p2).moves.map((m) => m.san), ['Kd7', 'e4']);
+});

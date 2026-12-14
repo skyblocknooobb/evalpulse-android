@@ -14,8 +14,8 @@ function boot(url, placement = START) {
   const w = dom.window, calls = [];
   windows.push(w);
   w.NativeStockfish = {
-    engineAvailable: () => true, analyze: (...a) => calls.push(['analyze', ...a]), stop: () => calls.push(['stop']),
-    setOption: () => {}, opening: (k) => (k.startsWith('rnbqkbnr/pppppppp/8/8/4P3') ? 'B00\tKing\'s Pawn Game' : ''), openAnalysis: () => calls.push(['openAnalysis']),
+    engineAvailable: () => w.__engineUp !== false, analyze: (...a) => calls.push(['analyze', ...a]), stop: () => calls.push(['stop']),
+    setOption: () => {}, setPendingPgn: (p) => calls.push(['setPendingPgn', p]), restartEngine: () => calls.push(['restartEngine']), opening: (k) => (k.startsWith('rnbqkbnr/pppppppp/8/8/4P3') ? 'B00\tKing\'s Pawn Game' : ''), openAnalysis: () => calls.push(['openAnalysis']),
   };
   setBoard(w, placement);
   w.eval(read('chess-core.js')); w.eval(read('overlay.js'));
@@ -216,4 +216,88 @@ test('no move-quality badge when the previous position was never evaluated (very
   setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(30); // moved before any evaluation finished
   info(w, 'info depth 14 multipv 1 score cp -28 pv e7e5'); info(w, 'bestmove e7e5'); await tick(60);
   assert.equal(doc.querySelector('#ep-badge').hidden, true);
+});
+
+test('compact mode toggles, persists and keeps the evaluation visible', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  const root = doc.querySelector('.ep'); assert.equal(root.dataset.mode, 'full');
+  doc.querySelector('#ep-mode').click(); assert.equal(root.dataset.mode, 'mini');
+  assert.equal(JSON.parse(w.localStorage.getItem('evalpulse_v3')).mini, true);
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 35 pv e2e4 e7e5'); await tick(60);
+  assert.equal(doc.querySelector('#ep-mini-ev').textContent, '+0.35');
+  assert.equal(doc.querySelector('#ep-mini-mv').textContent, 'e4');
+});
+
+test('light theme and win-chance display', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  const th = doc.querySelector('#ep-theme'); th.value = 'light'; th.dispatchEvent(new w.Event('change'));
+  assert.ok(doc.querySelector('.ep').classList.contains('light'));
+  th.value = 'dark'; th.dispatchEvent(new w.Event('change')); assert.ok(!doc.querySelector('.ep').classList.contains('light'));
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 35 pv e2e4'); await tick(60);
+  const u = doc.querySelector('#ep-unit'); u.value = 'win'; u.dispatchEvent(new w.Event('change'));
+  assert.match(doc.querySelector('#ep-ev').textContent, /^5\d%$/);
+  info(w, 'info depth 15 multipv 1 score mate 3 pv d1h5'); await tick(60);
+  assert.equal(doc.querySelector('#ep-ev').textContent, '+M3', 'mate scores stay as mate in either unit');
+});
+
+test('Elo preset chips set the strength, mark themselves pressed and re-run the analysis', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  [...doc.querySelectorAll('.ep-chip')].find((c) => c.textContent === '2000').click(); await tick(30);
+  const chip = [...doc.querySelectorAll('.ep-chip')].find((c) => c.textContent === '2000'); // chips are redrawn on selection
+  assert.equal(chip.getAttribute('aria-pressed'), 'true');
+  assert.equal(calls.filter((c) => c[0] === 'analyze').pop()[4], 2000);
+  assert.equal(doc.querySelector('#ep-elo').value, '2000');
+  assert.equal(JSON.parse(w.localStorage.getItem('evalpulse_v3')).elo, 2000);
+});
+
+test('moves tab records the game with move quality and exports PGN to the offline board', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4'); info(w, 'bestmove e2e4'); await tick(30);
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(30);
+  info(w, 'info depth 14 multipv 1 score cp -28 pv e7e5'); info(w, 'bestmove e7e5'); await tick(60);
+  assert.match(doc.querySelector('#ep-mvs').textContent, /1\. e4/);
+  assert.ok(doc.querySelector('.ep-mv.best, .ep-mv.good'), 'the move is coloured by its quality');
+  assert.equal(doc.querySelector('#ep-review').disabled, false);
+  doc.querySelector('#ep-review').click();
+  const pgn = calls.find((c) => c[0] === 'setPendingPgn')[1];
+  assert.match(pgn, /1\. e4/); assert.ok(calls.some((c) => c[0] === 'openAnalysis'));
+  assert.ok(pgn.indexOf('setPendingPgn') < 0 && calls.findIndex((c) => c[0] === 'setPendingPgn') < calls.findIndex((c) => c[0] === 'openAnalysis'), 'PGN is handed over before navigating');
+});
+
+test('moves recorded across two quick plies are all in the PGN, in order', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR', 'd5'); await tick(40);
+  doc.querySelector('#ep-review').click();
+  assert.match(calls.find((c) => c[0] === 'setPendingPgn')[1], /1\. e4 d5/);
+});
+
+test('Copy PGN uses the clipboard and reports the result', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer'); let copied = '';
+  Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async (t) => { copied = t; } }, configurable: true });
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(40);
+  doc.querySelector('#ep-copy').click(); await tick(30);
+  assert.match(copied, /1\. e4/); assert.equal(doc.querySelector('#ep-copy').textContent, 'Copied ✓');
+});
+
+test('engine failure shows a recovery button that restarts the engine', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  w.__engineUp = false; const u = doc.querySelector('#ep-unit'); u.dispatchEvent(new w.Event('change'));
+  const b = doc.querySelector('#ep-restart'); assert.ok(b); assert.equal(doc.querySelector('#ep-start').disabled, true);
+  b.click(); assert.ok(calls.some((c) => c[0] === 'restartEngine'));
+});
+
+test('rapid, interleaved moves never leave the HUD analysing the wrong side', async () => {
+  const { w, calls, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  const seq = [['rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'], ['rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR', 'e5'], ['rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R', 'f3'], ['r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R', 'c6']];
+  for (const [p, h] of seq) setBoard(w, p, h); // all four plies land in one burst
+  await tick(40);
+  const last = calls.filter((c) => c[0] === 'analyze').pop();
+  assert.ok(last[1].startsWith('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -'), last[1]); // 4 plies in one burst exceed the 2-ply inference: side, castling and placement stay right, clocks reset
 });

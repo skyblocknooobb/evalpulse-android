@@ -135,5 +135,8 @@
     if (e.key === 'ArrowLeft') go(ply - 1); else if (e.key === 'ArrowRight') go(ply + 1); else if (e.key === 'Home') go(0); else if (e.key === 'End') go(game.moves.length);
   });
   if (!N.engineAvailable()) $('err').textContent = 'The Stockfish engine is not available on this device.';
-  drawBoard(); drawMoves(); analyzeCurrent();
+  let handedOver = '';
+  try { handedOver = (N.takePendingPgn && N.takePendingPgn()) || ''; } catch (e) { /* older shell without hand-over */ }
+  if (handedOver) { $('input').value = handedOver; load(); go(game.moves.length); }
+  else { drawBoard(); drawMoves(); analyzeCurrent(); }
 })();

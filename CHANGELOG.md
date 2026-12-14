@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.0.0
+- HUD redesign: compact strip mode, light/dark/auto theme, Elo preset chips, pawns or win-chance display, Moves tab with per-move quality, Copy PGN and one-tap hand-off to the offline board, engine restart button.
 - Arrow ownership fixed at the source: each arrow is coloured by the side that plays it (previously the "reply" arrow was just the second move of the line, so on the opponent's turn it came from your side). Arrows are redrawn on board flips and after Chess.com re-renders.
 - Move-quality badge and evaluation history graph in the HUD.
 - Live analysis now runs on Chess.com bot games, the analysis board and practice, and pauses on human games.

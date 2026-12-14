@@ -9,6 +9,10 @@
 
 * **Live analysis** on Chess.com: evaluation bar, score from White's point of view, 1–3 engine lines in standard notation, depth and speed, best-move arrow and optional expected-reply arrow.
 * **Arrows that mean something.** Your moves are solid cyan, your opponent's are red and dashed, whoever is on move. They follow the board's orientation and are redrawn if Chess.com re-renders the board.
+* **Compact mode, light/dark themes.** Collapse the HUD to a one-line strip (evaluation, bar, best move) so the board stays clear; choose dark, light or follow the phone.
+* **Moves tab and game hand-off.** Every tracked game is recorded with a quality colour per move. Copy it as PGN, or send it to the offline board for a full-game review in one tap.
+* **Quick Elo presets** (800 / 1200 / 1600 / 2000 / 2400 / Max) and an evaluation display switch between pawns and win chance.
+* **Engine recovery.** If the engine process dies, the HUD offers a one-tap restart.
 * **Move quality and history.** After each move the HUD grades it from the change in engine win chance, and a small graph shows the evaluation across the game.
 * **Correct position tracking.** Moves on the board are matched against a built-in legal-move generator, so FENs carry the true side to move, castling rights, en passant square and move counters. Checkmate and stalemate are detected without bothering the engine.
 * **Never shows stale results.** A UCI session layer drops all output from a superseded search before starting the next one.

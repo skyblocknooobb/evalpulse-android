@@ -373,6 +373,19 @@
     return { headers, startFen, moves, error: null };
   }
 
+  // Build PGN text. sans: array of SAN strings; startFen: standard start is omitted from headers.
+  function toPgn(startFen, sans, headers) {
+    const h = Object.assign({ Event: 'EvalPulse game', Site: 'chess.com', Result: '*' }, headers || {});
+    if (startFen && startFen.split(' ').slice(0, 4).join(' ') !== START_FEN.split(' ').slice(0, 4).join(' ')) { h.SetUp = '1'; h.FEN = startFen; }
+    const tags = Object.keys(h).map((k) => `[${k} "${String(h[k]).replace(/(["\\])/g, '\\$1')}"]`).join('\n');
+    let turn = startFen ? parseFen(startFen).turn : 'w', num = startFen ? parseFen(startFen).fullmove : 1, text = '';
+    sans.forEach((san, i) => {
+      if (turn === 'w') text += `${num}. `; else if (i === 0) text += `${num}... `;
+      text += san + ' '; if (turn === 'b') num++; turn = turn === 'w' ? 'b' : 'w';
+    });
+    return `${tags}\n\n${text}${h.Result}`.trim() + '\n';
+  }
+
   /* ---- Win-chance and move classification (Lichess-style thresholds on engine evaluation swings) ---- */
   function winPercent(ws) {
     if (ws.mate !== null) return ws.mate > 0 ? 100 : 0;
@@ -410,6 +423,6 @@
   return {
     START_FEN, parseFen, toFen, legalMoves, applyMove, findMove, uciOf, status, inCheck, toSan, parseSan, pvToSan, perft,
     placementOf, inferMove, inferSequence, positionFromPlacement, createTracker, parseInfo, whiteScore, formatScore, barPercent,
-    contextFor, ANALYSIS_PATHS, isValidFen, sqName, sqIndex, parsePgn, winPercent, classifyLoss,
+    contextFor, ANALYSIS_PATHS, isValidFen, sqName, sqIndex, parsePgn, toPgn, winPercent, classifyLoss,
   };
 });

@@ -30,4 +30,11 @@ class BridgeGuardTest {
         assertTrue(BridgeGuard.isValidOpeningKey("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b"))
         assertFalse(BridgeGuard.isValidOpeningKey("x\ty"))
     }
+
+    @Test fun pgnTextIsBounded() {
+        assertTrue(BridgeGuard.isValidPgnText("[Event \"x\"]\n\n1. e4 e5 *\n"))
+        assertFalse(BridgeGuard.isValidPgnText(""))
+        assertFalse(BridgeGuard.isValidPgnText("a".repeat(BridgeGuard.MAX_PGN_CHARS + 1)))
+        assertFalse(BridgeGuard.isValidPgnText("1. e4\u0000"))
+    }
 }

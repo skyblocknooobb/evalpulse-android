@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var engine: StockfishEngine
     private lateinit var openings: OpeningBook
+    @Volatile private var pendingPgn: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +115,25 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun opening(key: String): String = if (BridgeGuard.isValidOpeningKey(key)) openings.lookup(key) else ""
+
+        /** Hands a game from the live HUD to the offline board; consumed once by [takePendingPgn]. */
+        @JavascriptInterface
+        fun setPendingPgn(pgn: String) {
+            if (BridgeGuard.isValidPgnText(pgn)) pendingPgn = pgn
+        }
+
+        @JavascriptInterface
+        fun takePendingPgn(): String {
+            val pgn = pendingPgn
+            pendingPgn = ""
+            return pgn
+        }
+
+        @JavascriptInterface
+        fun restartEngine() {
+            engine.stop()
+            engine.start()
+        }
 
         @JavascriptInterface
         fun openAnalysis() {
