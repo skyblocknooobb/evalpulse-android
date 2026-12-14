@@ -145,3 +145,75 @@ test('a capture mid-animation (two pieces on one square) is ignored until the bo
   const dup = w.document.createElement('div'); dup.className = 'piece bp square-54'; w.document.querySelector('wc-chess-board').appendChild(dup); await tick(40);
   assert.equal(calls.filter((c) => c[0] === 'analyze').length, n);
 });
+
+const arrowLines = (doc) => [...doc.querySelectorAll('#ep-arrows line')].map((l) => ({ stroke: l.getAttribute('stroke'), dash: l.getAttribute('stroke-dasharray'), x1: l.getAttribute('x1') }));
+
+test('arrows belong to their owner: my move cyan solid, the opponent\'s red dashed (my turn)', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4 e7e5'); await tick(60);
+  const a = arrowLines(doc);
+  assert.equal(a.length, 2);
+  assert.ok(a.some((l) => l.stroke === '#22d3ee' && !l.dash), 'my arrow is cyan and solid');
+  assert.ok(a.some((l) => l.stroke === '#fb7185' && l.dash), 'opponent arrow is red and dashed');
+});
+
+test('on the opponent\'s turn the first arrow is the OPPONENT\'s (red) and my answer is cyan, not the other way round', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(60); // black (opponent) to move, I am White
+  info(w, 'info depth 14 multipv 1 score cp -30 pv e7e5 g1f3'); await tick(60);
+  const svg = doc.getElementById('ep-arrows'); assert.ok(svg);
+  const lines = [...svg.querySelectorAll('line')];
+  // drawn bottom-to-top: the thin (second) arrow first, the thick primary arrow last
+  assert.equal(lines.at(-1).getAttribute('stroke'), '#fb7185', 'primary arrow (black e7e5) is the opponent\'s');
+  assert.equal(lines[0].getAttribute('stroke'), '#22d3ee', 'follow-up (white Nf3) is mine');
+});
+
+test('playing Black (board flipped) swaps ownership and mirrors coordinates; flipping mid-analysis redraws', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4 e7e5'); await tick(60);
+  const before = arrowLines(doc); assert.equal(before.length, 2);
+  w.document.querySelector('wc-chess-board').classList.add('flipped'); await tick(450);
+  const after = arrowLines(doc);
+  assert.equal(after.length, 2, 'arrows survive an orientation change');
+  assert.notDeepEqual(after.map((l) => l.x1), before.map((l) => l.x1), 'coordinates are mirrored');
+  const primary = after.at(-1); assert.equal(primary.stroke, '#fb7185', 'white\'s e2e4 is the opponent\'s when I am Black');
+});
+
+test('arrows come back if Chess.com re-renders the board and drops them', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4 e7e5'); await tick(60);
+  doc.getElementById('ep-arrows').remove(); await tick(450);
+  assert.ok(doc.getElementById('ep-arrows'));
+});
+
+test('move quality: a blunder is graded from the change in win chance', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4'); info(w, 'bestmove e2e4'); await tick(30);
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(30);
+  info(w, 'info depth 14 multipv 1 score cp 900 pv e7e5'); info(w, 'bestmove e7e5'); await tick(60); // +9 for Black after White's move
+  const badge = doc.querySelector('#ep-badge');
+  assert.equal(badge.hidden, false); assert.match(badge.textContent, /e4.*blunder/); assert.ok(badge.classList.contains('blunder'));
+});
+
+test('move quality: a sound move is graded best/good and the history sparkline appears', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  info(w, 'info depth 14 multipv 1 score cp 30 pv e2e4'); info(w, 'bestmove e2e4'); await tick(30);
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(30);
+  info(w, 'info depth 14 multipv 1 score cp -28 pv e7e5'); info(w, 'bestmove e7e5'); await tick(60);
+  assert.match(doc.querySelector('#ep-badge').textContent, /e4: (best|good)/);
+  assert.equal(doc.querySelector('#ep-spark').hidden, false);
+});
+
+test('no move-quality badge when the previous position was never evaluated (very fast play)', async () => {
+  const { w, doc } = boot('https://www.chess.com/play/computer');
+  doc.querySelector('#ep-start').click(); await tick();
+  setBoard(w, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'e4'); await tick(30); // moved before any evaluation finished
+  info(w, 'info depth 14 multipv 1 score cp -28 pv e7e5'); info(w, 'bestmove e7e5'); await tick(60);
+  assert.equal(doc.querySelector('#ep-badge').hidden, true);
+});

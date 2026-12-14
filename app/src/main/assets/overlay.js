@@ -17,7 +17,10 @@
   let running = false, finished = false, bestMove = null, pos = null, terminal = null, opening = '', lines = {}, observer = null, raf = 0;
   const tracker = Core.createTracker();
   const START_PLACEMENT = Core.START_FEN.split(' ')[0];
-  let arrows = null;
+  let arrows = null, lastFlip = null;
+  const evalCache = new Map(); // "<placement> <side> <castling> <ep>" -> { ws, depth }: final evaluations, reused for move quality
+  let history = [], pendingMove = null, lastQuality = null;
+  const keyOf = (p) => Core.toFen(p).split(' ').slice(0, 4).join(' ');
 
   /* ---------- UI ---------- */
   const css = document.createElement('style');
@@ -42,6 +45,9 @@
   .ep-ev{font:800 26px/1 ui-monospace,Menlo,monospace;letter-spacing:-.5px}.ep-sub{color:var(--mute);font-size:11.5px;text-align:right}
   .ep-bar{height:10px;border-radius:5px;overflow:hidden;background:#0b1220;border:1px solid var(--line);margin-bottom:8px}
   .ep-bar i{display:block;height:100%;width:50%;background:linear-gradient(90deg,#e2e8f0,#f8fafc);transition:width .25s ease}
+  .ep-badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;margin:0 0 6px;border:1px solid var(--line);background:var(--card)}
+  .ep-badge.best,.ep-badge.good{color:var(--good)}.ep-badge.inaccuracy{color:#facc15}.ep-badge.mistake{color:#fb923c}.ep-badge.blunder{color:var(--bad)}
+  .ep-spark{width:100%;height:26px;display:block;margin-bottom:6px;background:#0b1220;border:1px solid var(--line);border-radius:6px}
   .ep-open{font-size:11.5px;color:var(--acc);min-height:15px;margin-bottom:6px}
   .ep-lines{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
   .ep-l{display:flex;gap:8px;align-items:baseline;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 8px}
@@ -81,6 +87,8 @@
     <div id="ep-main">
       <div class="ep-evrow"><div class="ep-ev" id="ep-ev" aria-live="polite">–</div><div class="ep-sub" id="ep-sub"></div></div>
       <div class="ep-bar" aria-hidden="true"><i id="ep-barfill"></i></div>
+      <div class="ep-badge" id="ep-badge" hidden></div>
+      <svg class="ep-spark" id="ep-spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="Evaluation history of this game" hidden></svg>
       <div class="ep-open" id="ep-open"></div>
       <div class="ep-lines" id="ep-lines"></div>
     </div>
@@ -99,7 +107,7 @@
   <div class="ep-pane" id="pane-about"><div class="ep-about">
     <h4>EvalPulse v3</h4><p>Local Stockfish analysis for Chess.com. Everything runs on your device.</p>
     <h4>Where live analysis runs</h4><p>Bot games, the analysis board (including game review) and practice. It pauses on human games, where engine help is against Chess.com's rules.</p>
-    <h4>Play strength</h4><p>Slide the Elo to see what a player of that rating would choose (Max = full engine). The lines below still show the engine's own evaluation.</p><h4>Arrows</h4><p><b style="color:#22d3ee">Cyan</b> best move (or the chosen-strength move) · <b style="color:#fb7185">red dashed</b> expected reply.</p>
+    <h4>Play strength</h4><p>Slide the Elo to see what a player of that rating would choose (Max = full engine). The lines below still show the engine's own evaluation.</p><h4>Arrows</h4><p><b style="color:#22d3ee">Cyan solid</b>: your move. <b style="color:#fb7185">Red dashed</b>: your opponent's expected move. The thick arrow is the move to be played next.</p><h4>Move quality</h4><p>After a move, its quality comes from the change in engine win chance (inaccuracy ≥10%, mistake ≥20%, blunder ≥30%).</p>
     <h4>Scores</h4><p>Shown from White's point of view. M3 means mate in 3.</p>
   </div></div>`;
   document.body.appendChild(root);
@@ -153,6 +161,7 @@
   /* ---------- Chess.com board reading ---------- */
   const boardEl = () => document.querySelector('wc-chess-board');
   const isFlipped = (b) => b.classList.contains('flipped');
+  const myColor = () => { const b = boardEl(); return b && isFlipped(b) ? 'b' : 'w'; }; // Chess.com flips the board when you play Black
 
   function readPlacement(board) {
     if (!board || board.querySelector('.dragging')) return null;
@@ -194,10 +203,17 @@
 
   function syncFromBoard() {
     const board = boardEl(); if (!board) return;
+    const flipNow = isFlipped(board);
+    if (flipNow !== lastFlip) { lastFlip = flipNow; if (arrows) drawArrows(); render(); }  // orientation change: redraw arrows and re-colour them
+    else if (arrows && !document.getElementById('ep-arrows')) drawArrows();                // Chess.com re-rendered the board and dropped our SVG
     const placement = readPlacement(board); if (!placement) return;
     if (placement === START_PLACEMENT && !(pos && Core.placementOf(pos.board) === placement)) tracker.reset();
+    const prevPos = pos;
     const r = tracker.update(placement, turnHint(board, placement));
     if (!r) return;
+    pendingMove = r.how === 'move' && prevPos ? { prevKey: keyOf(prevPos), mover: prevPos.turn, san: Core.toSan(prevPos, r.move) } : null;
+    if (r.how !== 'move' && r.how !== 'moves') history = [];
+    lastQuality = null;
     pos = r.pos; clearArrows(); lines = {};
     opening = '';
     try { const o = NativeStockfish.opening(placement + ' ' + pos.turn); if (o) opening = o; } catch (e) { /* book is optional */ }
@@ -222,6 +238,7 @@
   }
 
   function stopSession(reason) {
+    history = []; pendingMove = null; lastQuality = null;
     running = false; observer?.disconnect(); observer = null;
     try { NativeStockfish.stop(); } catch (e) { /* engine may be gone */ }
     clearArrows(); lines = {}; pos = null; terminal = null; opening = '';
@@ -230,11 +247,27 @@
 
   window.onNativeSfLine = function (line) {
     if (!running || !pos || terminal) return;
-    if (line.startsWith('bestmove')) { finished = true; const m = line.split(' ')[1]; bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m || '') ? m : null; schedule(); return; }
+    if (line.startsWith('bestmove')) { finished = true; recordFinished(); const m = line.split(' ')[1]; bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m || '') ? m : null; schedule(); return; }
     const info = Core.parseInfo(line);
     if (!info || info.bound || info.multipv > cfg.lines) return;
     lines[info.multipv] = info; schedule();
   };
+
+  // When a search completes: remember its evaluation, extend the game history and grade the move that led here.
+  function recordFinished() {
+    const top = lines[1]; if (!top || !pos || terminal || top.depth < 8) return;
+    const ws = Core.whiteScore(top, pos.turn), key = keyOf(pos);
+    evalCache.set(key, { ws, depth: top.depth });
+    if (evalCache.size > 400) evalCache.delete(evalCache.keys().next().value);
+    const wp = Core.winPercent(ws);
+    if (history.length && history[history.length - 1].key === key) history[history.length - 1].wp = wp; else history.push({ key, wp });
+    if (history.length > 200) history.shift();
+    const before = pendingMove && evalCache.get(pendingMove.prevKey);
+    if (before) {
+      const a = Core.winPercent(before.ws), loss = Math.max(0, pendingMove.mover === 'w' ? a - wp : wp - a);
+      lastQuality = { san: pendingMove.san, cls: Core.classifyLoss(loss) };
+    }
+  }
 
   /* ---------- Rendering ---------- */
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
@@ -257,6 +290,14 @@
     $('ep-state').textContent = !running ? (note || 'Idle') : terminal ? 'Game over' : finished ? 'Done' : 'Analysing';
 
     if (!running || !pos) { pill.textContent = 'EvalPulse'; return; }
+    const badge = $('ep-badge');
+    badge.hidden = !lastQuality; badge.className = 'ep-badge' + (lastQuality ? ' ' + lastQuality.cls : '');
+    if (lastQuality) badge.textContent = `Last move ${lastQuality.san}: ${lastQuality.cls === 'best' ? 'best' : lastQuality.cls}`;
+    const spark = $('ep-spark'); spark.hidden = history.length < 2;
+    if (history.length >= 2) {
+      const n = history.length - 1, pts = history.map((h, i) => `${(i / n) * 100},${24 - (h.wp / 100) * 24}`).join(' ');
+      spark.innerHTML = `<line x1="0" y1="12" x2="100" y2="12" stroke="#475569" stroke-width=".4"/><polyline fill="none" stroke="#22d3ee" stroke-width="1.2" vector-effect="non-scaling-stroke" points="${pts}"/>`;
+    }
     $('ep-open').textContent = opening ? opening.replace('\t', ' · ') : '';
     const box = $('ep-lines'); box.textContent = '';
     if (terminal) {
@@ -286,8 +327,11 @@
       const mv = document.createElement('span'); mv.textContent = Core.pvToSan(pos, info.pv, 8).join(' ');
       row.append(sc, mv); box.appendChild(row);
     }
-    const reply = cfg.reply && !limited && top.pv[1] ? top.pv[1] : null;
-    arrows = cfg.arrow ? { best: limited ? bestMove : top.pv[0], reply } : null;
+    // Each arrow belongs to the side that plays it: yours are solid cyan, the opponent's are red and dashed.
+    const me = myColor(), other = pos.turn === 'w' ? 'b' : 'w', list = [];
+    list.push({ uci: limited ? bestMove : top.pv[0], mine: pos.turn === me });
+    if (cfg.reply && !limited && top.pv[1]) list.push({ uci: top.pv[1], mine: other === me });
+    arrows = cfg.arrow ? list : null;
     drawArrows();
   }
 
@@ -313,8 +357,7 @@
       if (dash) l.setAttribute('stroke-dasharray', '16 14');
       svg.appendChild(l);
     };
-    line(arrows.reply, '#fb7185', 'r', 10, true);
-    line(arrows.best, '#22d3ee', 'c', 16, false);
+    arrows.slice().reverse().forEach((a, i, all) => { const primary = i === all.length - 1; line(a.uci, a.mine ? '#22d3ee' : '#fb7185', a.mine ? 'c' : 'r', primary ? 16 : 10, !a.mine); });
     board.appendChild(svg);
   }
 

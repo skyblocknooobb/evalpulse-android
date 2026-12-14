@@ -1,6 +1,8 @@
 # Changelog
 
 ## 3.0.0
+- Arrow ownership fixed at the source: each arrow is coloured by the side that plays it (previously the "reply" arrow was just the second move of the line, so on the opponent's turn it came from your side). Arrows are redrawn on board flips and after Chess.com re-renders.
+- Move-quality badge and evaluation history graph in the HUD.
 - Live analysis now runs on Chess.com bot games, the analysis board and practice, and pauses on human games.
 - Removed Lichess support, autoplay, personalities and time-pressure simulation. The Elo slider stays: it shows what a player of the chosen rating would choose.
 - Board updates are processed immediately (no debounce), two plies played between observations are tracked exactly, mid-animation boards are ignored, and a side-to-move hint that would leave the other king in check is corrected.

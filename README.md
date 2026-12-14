@@ -8,6 +8,8 @@
 ## Features
 
 * **Live analysis** on Chess.com: evaluation bar, score from White's point of view, 1–3 engine lines in standard notation, depth and speed, best-move arrow and optional expected-reply arrow.
+* **Arrows that mean something.** Your moves are solid cyan, your opponent's are red and dashed, whoever is on move. They follow the board's orientation and are redrawn if Chess.com re-renders the board.
+* **Move quality and history.** After each move the HUD grades it from the change in engine win chance, and a small graph shows the evaluation across the game.
 * **Correct position tracking.** Moves on the board are matched against a built-in legal-move generator, so FENs carry the true side to move, castling rights, en passant square and move counters. Checkmate and stalemate are detected without bothering the engine.
 * **Never shows stale results.** A UCI session layer drops all output from a superseded search before starting the next one.
 * **Opening names** (ECO) from the Lichess opening dataset (CC0), looked up locally.
