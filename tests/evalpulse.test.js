@@ -1,0 +1,209 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const Core = require('../app/src/main/assets/evalpulse-core.js');
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  PASS: ${name}`);
+  } catch (err) {
+    console.error(`  FAIL: ${name}`);
+    console.error(`        ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+console.log('EvalPulse v3.5 Core & Regression Tests');
+console.log('--------------------------------------');
+
+// 1. Pawn Promotion & Underpromotion Parsing
+test('parseUciMove parses standard move', () => {
+  const m = Core.parseUciMove('e2e4');
+  assert.strictEqual(m.from, 'e2');
+  assert.strictEqual(m.to, 'e4');
+  assert.strictEqual(m.isPromotion, false);
+  assert.strictEqual(m.promo, null);
+  assert.strictEqual(m.fromFile, 4);
+  assert.strictEqual(m.fromRank, 1);
+  assert.strictEqual(m.toFile, 4);
+  assert.strictEqual(m.toRank, 3);
+});
+
+test('parseUciMove supports all 4 promotion pieces (q, r, b, n)', () => {
+  const cases = [
+    ['e7e8q', 'q', 'Q', 'Queen'],
+    ['e7e8r', 'r', 'R', 'Rook'],
+    ['a7a8b', 'b', 'B', 'Bishop'],
+    ['h7g8n', 'n', 'N', 'Knight'],
+    ['C2C1N', 'n', 'N', 'Knight'] // uppercase normalization
+  ];
+  for (const [uci, code, sym, name] of cases) {
+    const m = Core.parseUciMove(uci);
+    assert.ok(m, `Expected ${uci} to parse`);
+    assert.strictEqual(m.isPromotion, true);
+    assert.strictEqual(m.promo, code);
+    assert.strictEqual(m.promoSymbol, sym);
+    assert.strictEqual(m.promoName, name);
+    assert.strictEqual(m.uci, uci.toLowerCase());
+  }
+});
+
+test('parseUciMove rejects invalid UCI strings', () => {
+  for (const bad of ['', 'e2', 'e2e2', 'i1i2', 'e7e8k', 'e7e8p', 'e7e8x', '1234', null, undefined]) {
+    assert.strictEqual(Core.parseUciMove(bad), null, `Expected ${String(bad)} to be rejected`);
+  }
+});
+
+test('formatMoveDisplay explicitly shows underpromotion piece', () => {
+  assert.strictEqual(Core.formatMoveDisplay('e7e8q', true), 'e7 → e8 =Q (Queen)');
+  assert.strictEqual(Core.formatMoveDisplay('e7e8r', true), 'e7 → e8 =R (Rook)');
+  assert.strictEqual(Core.formatMoveDisplay('e7e8b', true), 'e7 → e8 =B (Bishop)');
+  assert.strictEqual(Core.formatMoveDisplay('h7g8n', true), 'h7 → g8 =N (Knight)');
+  assert.strictEqual(Core.formatMoveDisplay('h7g8n', false), 'h7 → g8=N');
+  assert.strictEqual(Core.formatMoveDisplay('g1f3', true), 'g1 → f3');
+});
+
+// 2. Arrow Coordinate & Flip Geometry
+test('computeArrowCoords preserves promotion badge metadata and flips correctly', () => {
+  const normal = Core.computeArrowCoords('e7e8n', false);
+  const flipped = Core.computeArrowCoords('e7e8n', true);
+  assert.strictEqual(normal.isPromotion, true);
+  assert.strictEqual(normal.promoSymbol, 'N');
+  assert.strictEqual(flipped.promoSymbol, 'N');
+  assert.strictEqual(Math.round(normal.txCenter), 450);
+  assert.strictEqual(Math.round(normal.tyCenter), 50);
+  assert.strictEqual(Math.round(flipped.txCenter), 350);
+  assert.strictEqual(Math.round(flipped.tyCenter), 750);
+});
+
+// 3. Numerical Input Validation & Settings Persistence
+test('validateNumericField validates Elo and Depth bounds', () => {
+  assert.deepStrictEqual(Core.validateNumericField('elo', '1600'), { valid: true, value: 1600, error: '' });
+  assert.strictEqual(Core.validateNumericField('elo', '400').value, 800);
+  assert.strictEqual(Core.validateNumericField('elo', '400').valid, false);
+  assert.strictEqual(Core.validateNumericField('elo', '9999').value, 3200);
+  assert.strictEqual(Core.validateNumericField('elo', 'abc').value, 1600);
+  assert.strictEqual(Core.validateNumericField('elo', '').valid, false);
+  assert.strictEqual(Core.validateNumericField('depth', '0').value, 1);
+  assert.strictEqual(Core.validateNumericField('depth', '45').value, 30);
+  assert.strictEqual(Core.validateNumericField('depth', '18').valid, true);
+});
+
+test('validateSettings strips legacy unwanted keys and enforces valid defaults', () => {
+  const cleaned = Core.validateSettings({
+    elo: 3200,
+    depth: 16,
+    style: 'kasparov',
+    theme: 'light',
+    activeTab: 'auto', // legacy removed tab
+    autoPlay: true,
+    humanVarPct: 50,
+    autoDelaySec: 1.5,
+    timePressureSim: true
+  });
+  assert.strictEqual(cleaned.isMaxElo, true);
+  assert.strictEqual(cleaned.elo, 3200);
+  assert.strictEqual(cleaned.style, 'kasparov');
+  assert.strictEqual(cleaned.theme, 'light');
+  assert.strictEqual(cleaned.activeTab, 'analyze');
+  assert.strictEqual('autoPlay' in cleaned, false);
+  assert.strictEqual('humanVarPct' in cleaned, false);
+  assert.strictEqual('autoDelaySec' in cleaned, false);
+  assert.strictEqual('timePressureSim' in cleaned, false);
+});
+
+// 4. Personality Move Selection (deterministic & preserves underpromotion)
+test('pickPersonalityMove supports all 9 personalities and preserves 5-char promotion UCI', () => {
+  const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+  grid[1][4] = 'P'; // white pawn on e7
+  grid[7][4] = 'K';
+  grid[0][0] = 'k';
+  const candidates = [
+    { move: 'e7e8n', cp: 920, mate: null, reply: 'a8a7' },
+    { move: 'e7e8q', cp: 900, mate: null, reply: 'a8a7' }
+  ];
+  for (const p of Core.PERSONALITIES) {
+    const picked = Core.pickPersonalityMove(candidates, grid, p.id, 'w');
+    assert.ok(picked && picked.cand, `No pick for personality ${p.id}`);
+    assert.strictEqual(picked.cand.move.length, 5, `Lost promotion char for ${p.id}`);
+  }
+  const bestPick = Core.pickPersonalityMove(candidates, grid, 'best', 'w');
+  assert.strictEqual(bestPick.cand.move, 'e7e8n');
+});
+
+// 5. FEN Tracking, En Passant & Castling Rights
+test('updateFenStateFromDiff tracks en passant and revokes castling when rook captured', () => {
+  const start = [
+    ['r','n','b','q','k','b','n','r'],
+    ['p','p','p','p','p','p','p','p'],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    [null,null,null,null,null,null,null,null],
+    ['P','P','P','P','P','P','P','P'],
+    ['R','N','B','Q','K','B','N','R']
+  ];
+  assert.strictEqual(Core.gridToPlacement(start), Core.START_PLACEMENT);
+
+  const afterE4 = start.map(r => r.slice());
+  afterE4[6][4] = null;
+  afterE4[4][4] = 'P';
+  const s1 = Core.updateFenStateFromDiff(Core.createInitialFenState(), start, afterE4, 'b');
+  assert.strictEqual(s1.epSquare, 'e3');
+  assert.strictEqual(s1.halfMoveClock, 0);
+
+  const afterRookGone = afterE4.map(r => r.slice());
+  afterRookGone[0][7] = null; // black h8 rook captured/removed
+  const fen = Core.buildFen(afterRookGone, 'w', s1);
+  assert.ok(fen.includes(' KQq '), `Expected KQq castling rights in ${fen}`);
+});
+
+// 6. Eval Formatting
+test('formatEval formats cp and mate scores cleanly', () => {
+  assert.strictEqual(Core.formatEval(145, null), '+1.4');
+  assert.strictEqual(Core.formatEval(-230, null), '-2.3');
+  assert.strictEqual(Core.formatEval(0, null), '0.0');
+  assert.strictEqual(Core.formatEval(9997, 3), '+M3');
+  assert.strictEqual(Core.formatEval(-9998, -2), '-M2');
+});
+
+// 7. Forbidden Features Static Audit
+test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
+  const projectRoot = path.resolve(__dirname, '..');
+  const filesToScan = [
+    'app/src/main/assets/evalpulse-core.js',
+    'app/src/main/assets/sidebar.js',
+    'app/src/main/java/com/skyblocknooobb/evalpulse/MainActivity.kt'
+  ];
+  const forbidden = [
+    'executeAutoPlayMove',
+    'autoDelaySec',
+    'humanVarPct',
+    'timePressureSim',
+    'getTimePressureTier',
+    'getPlayerClockSeconds',
+    'pane-auto',
+    'ep-autoplay',
+    'review.html',
+    'chess.js'
+  ];
+  for (const rel of filesToScan) {
+    const content = fs.readFileSync(path.join(projectRoot, rel), 'utf8');
+    for (const token of forbidden) {
+      assert.strictEqual(content.includes(token), false, `Forbidden token "${token}" found in ${rel}`);
+    }
+  }
+  assert.strictEqual(fs.existsSync(path.join(projectRoot, 'app/src/main/assets/review.html')), false);
+  assert.strictEqual(fs.existsSync(path.join(projectRoot, 'app/src/main/assets/chess.js')), false);
+});
+
+if (process.exitCode) {
+  console.error(`\nTest run FAILED.`);
+} else {
+  console.log(`\nAll ${passed} tests PASSED.`);
+}
