@@ -33,20 +33,32 @@ jobs:
         run: |
           echo "Downloading Stockfish 19 universal Android archive..."
           curl -L -f -o stockfish.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz
-          
+
           echo "Extracting archive..."
-          tar -xzf stockfish.tar.gz
-          
-          # Find the extracted stockfish binary and move it to jniLibs with the correct name
-          find . -name "stockfish*" -type f -executable -exec cp {} app/src/main/jniLibs/arm64-v8a/libstockfish19.so \;
-          
-          # Verify file size (Stockfish 19 binary should be ~70MB+)
+          mkdir -p sf_tmp
+          tar -xzf stockfish.tar.gz -C sf_tmp
+
+          BIN_PATH=$(find sf_tmp -name "stockfish*" -type f -executable | head -n 1)
+          if [ -z "$BIN_PATH" ]; then
+            echo "ERROR: No executable Stockfish binary found in archive!"
+            exit 1
+          fi
+
+          cp "$BIN_PATH" app/src/main/jniLibs/arm64-v8a/libstockfish19.so
+          rm -rf sf_tmp stockfish.tar.gz
+
           FILE_SIZE=$(stat -c%s "app/src/main/jniLibs/arm64-v8a/libstockfish19.so" 2>/dev/null || stat -f%z "app/src/main/jniLibs/arm64-v8a/libstockfish19.so")
-          echo "Extracted engine size: $FILE_SIZE bytes"
+          echo "Extracted engine from $BIN_PATH ($FILE_SIZE bytes)"
           if [ "$FILE_SIZE" -lt 1000000 ]; then
             echo "ERROR: Stockfish engine binary is missing or too small!"
             exit 1
           fi
+
+      - name: Read App Version
+        id: version
+        run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          echo "name=${VER:-unknown}" >> "$GITHUB_OUTPUT"
 
       - name: Decode Keystore
         env:
@@ -54,10 +66,13 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
-            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> "$GITHUB_ENV"
+            echo "IS_SIGNED=signed" >> "$GITHUB_ENV"
+          else
+            echo "IS_SIGNED=unsigned" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Signed Release APK
+      - name: Build Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -70,8 +85,8 @@ jobs:
             gradle assembleRelease
           fi
 
-      - name: Upload Signed APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EvalPulse-v2.3-signed
-          path: app/build/outputs/apk/release/app-release.apk
+          name: EvalPulse-v${{ steps.version.outputs.name }}-${{ env.IS_SIGNED }}
+          path: app/build/outputs/apk/release/*.apk

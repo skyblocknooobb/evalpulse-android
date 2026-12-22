@@ -11,18 +11,20 @@ android {
         applicationId = "com.skyblocknooobb.evalpulse"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "2.5"
+        versionCode = 27
+        versionName = "2.7"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
 
+    val ksPath = System.getenv("KEYSTORE_FILE")
+    val hasKeystore = !ksPath.isNullOrEmpty() && file(ksPath).exists()
+
     signingConfigs {
-        create("release") {
-            val ksPath = System.getenv("KEYSTORE_FILE")
-            if (!ksPath.isNullOrEmpty()) {
-                storeFile = file(ksPath)
+        if (hasKeystore) {
+            create("release") {
+                storeFile = file(ksPath!!)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
@@ -33,7 +35,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

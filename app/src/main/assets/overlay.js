@@ -1,10 +1,20 @@
 (function() {
-  if (window.__epV25Injected) return;
-  window.__epV25Injected = true;
+  if (window.__epV27Injected) return;
+  window.__epV27Injected = true;
 
-  const STORE = 'evalpulse_v25_cfg';
+  const STORE = 'evalpulse_v27_cfg';
+  const LEGACY_STORES = ['evalpulse_v26_cfg', 'evalpulse_v25_cfg'];
   let cfg = {};
-  try { cfg = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch {}
+  try {
+    let raw = localStorage.getItem(STORE);
+    if (!raw) {
+      for (const k of LEGACY_STORES) {
+        raw = localStorage.getItem(k);
+        if (raw) break;
+      }
+    }
+    cfg = JSON.parse(raw || '{}');
+  } catch {}
 
   let running = false;
   let targetElo = cfg.elo ?? 1600;
@@ -18,10 +28,15 @@
   let humanVarPct = cfg.humanVarPct ?? 35;
   let timePressureSim = cfg.timePressureSim ?? true;
   let engineThreads = cfg.threads ?? 2;
-  let engineHash = cfg.hash ?? 32;
+  let engineHash = cfg.hash ?? 64;
+  let activeTab = cfg.activeTab ?? 'analyze';
+  let isMinimized = cfg.isMinimized ?? false;
+  let isCompact = cfg.isCompact ?? false;
+  let savedPos = cfg.pos ?? null;
 
   let playerColor = 'w';
   let currentSide = 'w';
+  let prevGrid = null;
   let lastPlacement = '';
   let epSquare = '-';
   let halfMoveClock = 0;
@@ -30,16 +45,63 @@
   let predictedReply = null;
   let castlingState = { K: true, Q: true, k: true, q: true };
   let pvCandidates = {};
+  let currentRequestId = 0;
+  let lastLiveRenderTs = 0;
+  let lastDepth = 0;
+  let lastNps = 0;
   let boardObserver = null;
   let debounceTimer = null;
+  let maxWaitTimer = null;
+  let pollTimer = null;
+  let toastTimer = null;
   let autoPlayTimer = null;
+
+  const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+  function hasNativeBridge() {
+    return typeof window.NativeStockfish !== 'undefined' && window.NativeStockfish !== null;
+  }
+
+  function nativeSetOption(name, value) {
+    try {
+      if (hasNativeBridge() && window.NativeStockfish.setOption) {
+        window.NativeStockfish.setOption(String(name), String(value));
+      }
+    } catch {}
+  }
+
+  function nativeAnalyze(fen, elo, depth, style, maxElo, isPonder) {
+    try {
+      if (hasNativeBridge() && window.NativeStockfish.analyze) {
+        const ret = window.NativeStockfish.analyze(fen, elo, depth, style, maxElo, isPonder);
+        if (typeof ret === 'number' && ret > 0) {
+          currentRequestId = ret;
+        } else {
+          currentRequestId++;
+        }
+        return currentRequestId;
+      }
+    } catch {}
+    currentRequestId++;
+    return currentRequestId;
+  }
+
+  function nativeStop() {
+    currentRequestId++;
+    try {
+      if (hasNativeBridge() && window.NativeStockfish.stop) {
+        window.NativeStockfish.stop();
+      }
+    } catch {}
+  }
 
   function saveCfg() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
         elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
         showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct,
-        timePressureSim, threads: engineThreads, hash: engineHash
+        timePressureSim, threads: engineThreads, hash: engineHash,
+        activeTab, isMinimized, isCompact, pos: savedPos
       }));
     } catch {}
   }
@@ -48,115 +110,634 @@
   css.textContent = `
     :root {
       --ep-bg: rgba(19, 26, 38, 0.96);
-      --ep-card: #1c2536;
-      --ep-border: rgba(103, 232, 249, 0.16);
+      --ep-bg-bar: #101622;
+      --ep-surface: #1c2536;
+      --ep-border: rgba(103, 232, 249, 0.14);
+      --ep-border-strong: rgba(103, 232, 249, 0.28);
       --ep-cyan: #22d3ee;
+      --ep-cyan-soft: rgba(34, 211, 238, 0.12);
       --ep-mint: #10b981;
-      --ep-grad: linear-gradient(135deg, #22d3ee 0%, #10b981 100%);
+      --ep-mint-soft: rgba(16, 185, 129, 0.14);
+      --ep-rose: #fb7185;
+      --ep-rose-soft: rgba(251, 113, 133, 0.14);
       --ep-text: #f1f5f9;
+      --ep-text-sec: #cbd5e1;
       --ep-muted: #94a3b8;
+      --ep-radius: 12px;
+      --ep-radius-sm: 8px;
+      --ep-font: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+      --ep-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
     }
+
+    .ep-wrap, .ep-wrap * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     .ep-wrap {
-      position: fixed; bottom: 10px; left: 10px; right: 10px; max-width: 390px; margin: 0 auto;
-      background: var(--ep-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      border: 1px solid var(--ep-border); border-radius: 16px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
-      color: var(--ep-text); z-index: 999999; box-shadow: 0 14px 34px rgba(0,0,0,0.75);
-      overflow: hidden; user-select: none; -webkit-user-select: none;
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      max-width: 380px;
+      margin: 0 auto;
+      background: var(--ep-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--ep-border);
+      border-radius: var(--ep-radius);
+      font-family: var(--ep-font);
+      color: var(--ep-text);
+      z-index: 999999;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
     }
     .ep-wrap.hidden { display: none !important; }
+    .ep-wrap.compact .ep-tabs,
+    .ep-wrap.compact .ep-pane,
+    .ep-wrap.compact .ep-ftr { display: none !important; }
+    .ep-wrap.compact .ep-strip { display: flex; }
+
+    .ep-strip {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--ep-surface);
+      border-top: 1px solid var(--ep-border);
+    }
+    .ep-strip-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ep-muted);
+      flex-shrink: 0;
+    }
+    .ep-strip-dot.you { background: var(--ep-mint); }
+    .ep-strip-dot.opp { background: var(--ep-cyan); }
+    .ep-strip-mv {
+      font-family: var(--ep-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ep-text);
+      white-space: nowrap;
+    }
+    .ep-strip-bar {
+      flex: 1;
+      height: 4px;
+      border-radius: 2px;
+      background: #0f1623;
+      overflow: hidden;
+    }
+    .ep-strip-fill {
+      height: 100%;
+      width: 50%;
+      background: var(--ep-cyan);
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+    .ep-strip-ev {
+      font-family: var(--ep-mono);
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ep-cyan);
+      white-space: nowrap;
+    }
+
     .ep-pill {
-      position: fixed; bottom: 14px; right: 14px; height: 42px; padding: 0 14px;
-      border-radius: 21px; background: #131a26; border: 1.5px solid #22d3ee;
-      color: #67e8f9; font-size: 12px; font-weight: 700; display: none;
-      align-items: center; gap: 6px; z-index: 999999; box-shadow: 0 6px 20px rgba(0,0,0,0.65);
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: #131A26;
+      border: 1px solid var(--ep-border-strong);
+      color: var(--ep-text);
+      font-family: var(--ep-font);
+      font-size: 12px;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      gap: 7px;
+      z-index: 999999;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
     }
-    .ep-pill.vis { display: flex; }
+    .ep-pill.vis { display: inline-flex; }
+    .ep-pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ep-muted);
+      flex-shrink: 0;
+    }
+    .ep-pill-dot.you { background: var(--ep-mint); }
+    .ep-pill-dot.opp { background: var(--ep-cyan); }
+    .ep-pill-txt {
+      font-family: var(--ep-mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ep-text);
+    }
+
     .ep-top {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 8px 12px; background: rgba(13, 18, 28, 0.65);
-      border-bottom: 1px solid var(--ep-border); touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--ep-bg-bar);
+      border-bottom: 1px solid var(--ep-border);
+      touch-action: none;
+      cursor: grab;
     }
-    .ep-brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
-    .ep-brand span { background: var(--ep-grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .ep-tabs { display: flex; gap: 3px; background: #131a26; padding: 3px; border-radius: 8px; }
+    .ep-top:active { cursor: grabbing; }
+
+    .ep-brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ep-text);
+      white-space: nowrap;
+    }
+    .ep-brand-accent { color: var(--ep-cyan); }
+
+    .ep-hdr-btns {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .ep-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--ep-surface);
+      padding: 2px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
     .ep-tab {
-      border: none; background: transparent; color: var(--ep-muted);
-      font-size: 9.5px; font-weight: 700; padding: 4px 6px; border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--ep-muted);
+      font-family: var(--ep-font);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 4px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
     }
-    .ep-tab.act { background: var(--ep-card); color: var(--ep-cyan); }
-    .ep-min-btn {
-      border: 1px solid var(--ep-border); background: var(--ep-card); color: var(--ep-muted);
-      border-radius: 7px; width: 26px; height: 26px; font-size: 11px; font-weight: 700;
+    .ep-tab.act {
+      background: #131A26;
+      color: var(--ep-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     }
-    .ep-pane { padding: 10px 12px; display: none; max-height: 290px; overflow-y: auto; }
+
+    .ep-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ep-muted);
+      border-radius: 6px;
+      width: 26px;
+      height: 26px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .ep-icon-btn:hover { background: var(--ep-surface); color: var(--ep-text); }
+
+    .ep-pane {
+      padding: 10px 12px 12px;
+      display: none;
+      max-height: 295px;
+      overflow-y: auto;
+    }
     .ep-pane.act { display: block; }
+
+    .ep-action-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
     .ep-cta {
-      width: 100%; height: 36px; border: none; border-radius: 10px;
-      background: var(--ep-grad); color: #0b111a; font-size: 12.5px; font-weight: 800;
-      letter-spacing: 0.2px; margin-bottom: 8px;
+      flex: 1;
+      height: 36px;
+      border: 1px solid transparent;
+      border-radius: var(--ep-radius-sm);
+      background: var(--ep-cyan);
+      color: #0b111a;
+      font-family: var(--ep-font);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
-    .ep-cta.stop { background: linear-gradient(135deg, #f43f5e, #e11d48); color: #fff; }
-    .ep-row2 { display: grid; grid-template-columns: 1.35fr 0.85fr 0.8fr; gap: 6px; margin-bottom: 8px; }
-    .ep-field {
-      background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 9px;
-      padding: 5px 8px; display: flex; flex-direction: column; justify-content: center;
+    .ep-cta:active { transform: scale(0.99); }
+    .ep-cta.stop {
+      background: var(--ep-rose-soft);
+      border-color: rgba(251, 113, 133, 0.35);
+      color: var(--ep-rose);
     }
-    .ep-lbl { font-size: 9px; font-weight: 700; color: var(--ep-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 2px; }
-    .ep-sel, .ep-inp {
-      width: 100%; background: transparent; border: none; color: var(--ep-text);
-      font-size: 12px; font-weight: 700; outline: none; padding: 0;
+
+    .ep-turn-badge {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--ep-radius-sm);
+      background: var(--ep-surface);
+      border: 1px solid var(--ep-border);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ep-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .ep-sel option { background: #131a26; color: #f1f5f9; }
-    .ep-inp { font-family: monospace; color: var(--ep-cyan); }
+    .ep-turn-badge.you {
+      background: var(--ep-mint-soft);
+      border-color: rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+    }
+    .ep-turn-badge.opp {
+      background: var(--ep-cyan-soft);
+      border-color: rgba(34, 211, 238, 0.25);
+      color: #67e8f9;
+    }
+    .ep-status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
     .ep-card-out {
-      background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 10px; padding: 8px 10px;
+      background: var(--ep-surface);
+      border: 1px solid var(--ep-border);
+      border-radius: var(--ep-radius-sm);
+      padding: 10px 11px;
+      margin-bottom: 10px;
     }
-    .ep-out-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-    .ep-mv { font-family: monospace; font-size: 15px; font-weight: 800; color: var(--ep-cyan); }
-    .ep-ev { font-family: monospace; font-size: 11px; font-weight: 800; background: rgba(34,211,238,0.14); color: var(--ep-cyan); padding: 2px 6px; border-radius: 5px; }
-    .ep-rs { font-size: 11px; color: #cbd5e1; line-height: 1.3; }
-    .ep-th { font-size: 10px; color: #fb7185; margin-top: 3px; }
-    .ep-chk-row {
-      display: flex; align-items: center; justify-content: space-between;
-      background: var(--ep-card); border: 1px solid var(--ep-border); border-radius: 9px;
-      padding: 7px 10px; margin-bottom: 6px; font-size: 11.5px; font-weight: 600;
+    .ep-out-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
     }
-    .ep-chk-row input[type="checkbox"] { accent-color: #22d3ee; width: 16px; height: 16px; }
-    .ep-about-box { font-size: 11px; color: #cbd5e1; line-height: 1.45; }
-    .ep-about-box h4 { color: #22d3ee; margin: 6px 0 2px 0; font-size: 11.5px; }
+    .ep-mv {
+      font-family: var(--ep-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ep-text);
+      letter-spacing: -0.01em;
+    }
+    .ep-ev {
+      font-family: var(--ep-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      background: var(--ep-cyan-soft);
+      color: var(--ep-cyan);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .ep-ev.neg {
+      background: var(--ep-rose-soft);
+      color: var(--ep-rose);
+    }
+    .ep-ev.pos {
+      background: var(--ep-mint-soft);
+      color: #6ee7b7;
+    }
+
+    .ep-eval-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: #0f1623;
+      overflow: hidden;
+      margin-bottom: 7px;
+    }
+    .ep-eval-fill {
+      height: 100%;
+      width: 50%;
+      background: var(--ep-cyan);
+      border-radius: 2px;
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .ep-rs {
+      font-size: 11px;
+      color: var(--ep-text-sec);
+      line-height: 1.35;
+    }
+    .ep-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .ep-th {
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      color: var(--ep-rose);
+    }
+    .ep-diag {
+      font-family: var(--ep-mono);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ep-muted);
+      margin-left: auto;
+    }
+
+    .ep-lines {
+      display: none;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ep-lines.vis { display: flex; }
+    .ep-line-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      color: var(--ep-text-sec);
+    }
+    .ep-line-ev {
+      color: var(--ep-cyan);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ep-grid-3 {
+      display: grid;
+      grid-template-columns: 1.4fr 0.85fr 0.75fr;
+      gap: 6px;
+    }
+    .ep-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .ep-field {
+      background: var(--ep-surface);
+      border: 1px solid var(--ep-border);
+      border-radius: var(--ep-radius-sm);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .ep-field:focus-within {
+      border-color: var(--ep-border-strong);
+    }
+    .ep-lbl {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--ep-muted);
+      letter-spacing: 0.02em;
+    }
+    .ep-sel, .ep-inp {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--ep-text);
+      font-family: var(--ep-font);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      padding: 0;
+    }
+    .ep-sel option { background: #131A26; color: #f1f5f9; }
+    .ep-inp {
+      font-family: var(--ep-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ep-cyan);
+    }
+
+    .ep-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--ep-surface);
+      border: 1px solid var(--ep-border);
+      border-radius: var(--ep-radius-sm);
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ep-text);
+      cursor: pointer;
+    }
+    .ep-toggle-row input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .ep-switch {
+      position: relative;
+      width: 32px;
+      height: 18px;
+      border-radius: 999px;
+      background: #0f1623;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .ep-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--ep-muted);
+      transition: transform 0.16s ease, background 0.16s ease;
+    }
+    .ep-toggle-row input:checked + .ep-switch {
+      background: var(--ep-cyan-soft);
+      border-color: var(--ep-cyan);
+    }
+    .ep-toggle-row input:checked + .ep-switch::after {
+      transform: translateX(14px);
+      background: var(--ep-cyan);
+    }
+
+    .ep-note {
+      font-size: 10.5px;
+      color: var(--ep-muted);
+      line-height: 1.4;
+      margin-top: 2px;
+    }
+
+    .ep-about-box {
+      font-size: 11px;
+      color: var(--ep-text-sec);
+      line-height: 1.45;
+    }
+    .ep-about-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ep-text);
+      margin: 0 0 2px;
+    }
+    .ep-about-sec {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ep-cyan);
+      margin: 10px 0 4px;
+    }
+    .ep-legend {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ep-legend li {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .ep-swatch {
+      width: 10px;
+      height: 3px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .ep-toast {
+      display: none;
+      margin-bottom: 8px;
+      padding: 6px 9px;
+      border-radius: 6px;
+      background: var(--ep-rose-soft);
+      border: 1px solid rgba(251, 113, 133, 0.3);
+      color: var(--ep-rose);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .ep-toast.vis { display: block; }
+
     .ep-ftr {
-      font-size: 9px; color: var(--ep-muted); text-align: center; padding: 5px 8px;
-      border-top: 1px solid rgba(255,255,255,0.06); background: rgba(10,14,22,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--ep-muted);
+      padding: 6px 12px;
+      border-top: 1px solid var(--ep-border);
+      background: var(--ep-bg-bar);
     }
-    #ep-arrow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 103; }
+
+    #ep-arrow-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 103;
+    }
   `;
   document.head.appendChild(css);
+
+  const ICON_PLAY = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+  const ICON_STOP = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
 
   const wrap = document.createElement('div');
   wrap.className = 'ep-wrap';
   wrap.innerHTML = `
     <div class="ep-top" id="ep-drag-hdr">
       <div class="ep-brand">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-          <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+          <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        Eval<span>Pulse</span>
+        <span>Eval<span class="ep-brand-accent">Pulse</span></span>
       </div>
       <div class="ep-tabs">
-        <button class="ep-tab act" data-t="analyze">Analyze</button>
+        <button class="ep-tab" data-t="analyze">Analyze</button>
         <button class="ep-tab" data-t="auto">Auto</button>
         <button class="ep-tab" data-t="config">Config</button>
         <button class="ep-tab" data-t="about">About</button>
       </div>
-      <button class="ep-min-btn" id="ep-min">✕</button>
+      <div class="ep-hdr-btns">
+        <button class="ep-icon-btn" id="ep-compact" aria-label="Compact strip" title="Compact strip">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="8" width="16" height="8" rx="2"/>
+          </svg>
+        </button>
+        <button class="ep-icon-btn" id="ep-min" aria-label="Minimize" title="Minimize">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 12h12"/>
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <div class="ep-pane act" id="pane-analyze">
-      <button class="ep-cta" id="ep-start">▶ Start Analysis</button>
-      <div class="ep-row2">
+    <div class="ep-strip" id="ep-strip">
+      <span class="ep-strip-dot" id="ep-strip-dot"></span>
+      <span class="ep-strip-mv" id="ep-strip-mv">Ready</span>
+      <div class="ep-strip-bar"><div class="ep-strip-fill" id="ep-strip-fill"></div></div>
+      <span class="ep-strip-ev" id="ep-strip-ev">0.0</span>
+    </div>
+
+    <div class="ep-pane" id="pane-analyze">
+      <div class="ep-toast" id="ep-toast"></div>
+      <div class="ep-action-bar">
+        <button class="ep-cta" id="ep-start">${ICON_PLAY}<span>Start Analysis</span></button>
+        <div class="ep-turn-badge" id="ep-turn">
+          <span class="ep-status-dot"></span>
+          <span id="ep-turn-txt">Idle</span>
+        </div>
+      </div>
+
+      <div class="ep-card-out">
+        <div class="ep-out-top">
+          <span class="ep-mv" id="ep-mv">Ready</span>
+          <span class="ep-ev" id="ep-ev">0.0</span>
+        </div>
+        <div class="ep-eval-track"><div class="ep-eval-fill" id="ep-eval-fill"></div></div>
+        <div class="ep-rs" id="ep-rs">Open a board on Chess.com to begin.</div>
+        <div class="ep-meta-row">
+          <div class="ep-th" id="ep-th"></div>
+          <div class="ep-diag" id="ep-diag"></div>
+        </div>
+        <div class="ep-lines" id="ep-lines"></div>
+      </div>
+
+      <div class="ep-grid-3">
         <div class="ep-field">
-          <span class="ep-lbl">Personality</span>
+          <label class="ep-lbl" for="ep-style">Style</label>
           <select class="ep-sel" id="ep-style">
             <option value="best" ${activeStyle==='best'?'selected':''}>Engine Best</option>
             <option value="human" ${activeStyle==='human'?'selected':''}>Human Realistic</option>
@@ -169,52 +750,46 @@
           </select>
         </div>
         <div class="ep-field">
-          <span class="ep-lbl">Elo (3200=Max)</span>
+          <label class="ep-lbl" for="ep-elo">Elo (3200=Max)</label>
           <input type="number" class="ep-inp" id="ep-elo" min="800" max="3200" value="${isMaxElo ? 3200 : targetElo}">
         </div>
         <div class="ep-field">
-          <span class="ep-lbl">Depth (1-30)</span>
+          <label class="ep-lbl" for="ep-dep">Depth</label>
           <input type="number" class="ep-inp" id="ep-dep" min="1" max="30" value="${targetDepth}">
         </div>
-      </div>
-      <div class="ep-card-out">
-        <div class="ep-out-top">
-          <span class="ep-mv" id="ep-mv">Ready</span>
-          <span class="ep-ev" id="ep-ev">+0.3</span>
-        </div>
-        <div class="ep-rs" id="ep-rs">Open a game on Chess.com / Lichess and tap Start.</div>
-        <div class="ep-th" id="ep-th"></div>
       </div>
     </div>
 
     <div class="ep-pane" id="pane-auto">
-      <div class="ep-chk-row">
+      <label class="ep-toggle-row">
         <span>Enable Autoplay Moves</span>
         <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
-      </div>
-      <div class="ep-chk-row">
+        <span class="ep-switch"></span>
+      </label>
+      <label class="ep-toggle-row">
         <span>Time-Pressure Panic (&lt;2m / &lt;1m)</span>
         <input type="checkbox" id="ep-timepress" ${timePressureSim?'checked':''}>
-      </div>
-      <div class="ep-row2" style="grid-template-columns: 1fr 1fr;">
+        <span class="ep-switch"></span>
+      </label>
+      <div class="ep-grid-2">
         <div class="ep-field">
-          <span class="ep-lbl">Base Delay (sec)</span>
+          <label class="ep-lbl" for="ep-delay">Base Delay (sec)</label>
           <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${autoDelaySec}">
         </div>
         <div class="ep-field">
-          <span class="ep-lbl">Human Pacing Var %</span>
+          <label class="ep-lbl" for="ep-var">Pacing Var %</label>
           <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${humanVarPct}">
         </div>
       </div>
-      <div class="ep-rs" style="font-size:10.5px;color:#94a3b8;">
-        <b>Time-Pressure Panic:</b> Under 2:00, moves speed up and allow inaccuracies. Under 1:00, moves snap rapidly with higher blunder risk.
+      <div class="ep-note">
+        Under 2:00, moves speed up and allow inaccuracies. Under 1:00, moves snap rapidly with higher blunder risk.
       </div>
     </div>
 
     <div class="ep-pane" id="pane-config">
-      <div class="ep-row2" style="grid-template-columns: 1fr 1fr; margin-bottom:6px;">
+      <div class="ep-grid-2">
         <div class="ep-field">
-          <span class="ep-lbl">Engine Threads</span>
+          <label class="ep-lbl" for="ep-threads">Engine Threads</label>
           <select class="ep-sel" id="ep-threads">
             <option value="1" ${engineThreads==1?'selected':''}>1 Thread</option>
             <option value="2" ${engineThreads==2?'selected':''}>2 Threads</option>
@@ -222,7 +797,7 @@
           </select>
         </div>
         <div class="ep-field">
-          <span class="ep-lbl">Hash Size (MB)</span>
+          <label class="ep-lbl" for="ep-hash">Hash Size</label>
           <select class="ep-sel" id="ep-hash">
             <option value="16" ${engineHash==16?'selected':''}>16 MB</option>
             <option value="32" ${engineHash==32?'selected':''}>32 MB</option>
@@ -231,59 +806,206 @@
           </select>
         </div>
       </div>
-      <div class="ep-chk-row">
+      <label class="ep-toggle-row">
         <span>Auto-Start on Board Detected</span>
         <input type="checkbox" id="ep-autostart" ${autoStart?'checked':''}>
-      </div>
-      <div class="ep-chk-row">
+        <span class="ep-switch"></span>
+      </label>
+      <label class="ep-toggle-row">
         <span>Opponent Threat Arrow</span>
         <input type="checkbox" id="ep-showthr" ${showThreat?'checked':''}>
-      </div>
+        <span class="ep-switch"></span>
+      </label>
     </div>
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <h4>⚡ EvalPulse v2.5 Final</h4>
-        <p style="margin:2px 0 6px 0;">Native Android chess companion with Stockfish 19, Pondering, Lichess support, &amp; Time-Pressure Panic simulation.</p>
-        <h4>🎨 Arrow Legend</h4>
-        <ul style="margin:0 0 6px 16px; padding:0;">
-          <li><b style="color:#22d3ee;">Cyan Arrow:</b> Recommended move for your chosen personality &amp; clock state.</li>
-          <li><b style="color:#10b981;">Emerald Arrow:</b> Pure Stockfish #1 best engine line.</li>
-          <li><b style="color:#fb7185;">Red Dashed:</b> Opponent threat or expected reply.</li>
+        <div class="ep-about-title">EvalPulse v2.7</div>
+        <div>Local ARM64 Stockfish 19 overlay for Chess.com with live streaming analysis.</div>
+
+        <div class="ep-about-sec">Arrow Legend</div>
+        <ul class="ep-legend">
+          <li><span class="ep-swatch" style="background:#22d3ee;"></span><span>Recommended move for selected style</span></li>
+          <li><span class="ep-swatch" style="background:#10b981;"></span><span>Stockfish #1 engine line</span></li>
+          <li><span class="ep-swatch" style="background:#fb7185; opacity:0.85;"></span><span>Predicted opponent reply / threat</span></li>
         </ul>
-        <h4>⏱️ Autoplay &amp; Time-Pressure Tiers</h4>
-        <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Base Delay &amp; Pacing Var %:</b> Average move wait time with natural random jitter.</li>
-          <li><b>&lt; 2:00 Time Trouble:</b> Cuts delay by ~40% and introduces occasional inaccuracies.</li>
-          <li><b>&lt; 1:00 Panic Scramble:</b> Cuts delay by ~70% with erratic pacing and realistic scramble mistakes/blunders.</li>
-        </ul>
-        <h4>🧠 Playstyle Personalities</h4>
-        <ul style="margin:0 0 6px 16px; padding:0; font-size:10.5px;">
-          <li><b>Engine Best / Human Realistic / Mikhail Tal / Magnus / Fischer / Karpov / Trickster / Bullet</b></li>
-        </ul>
+
+        <div class="ep-about-sec">Performance &amp; Turn Sync</div>
+        <div>Caches UCI options between moves, streams live candidate lines while searching, and tracks turns with board-diff, filtered last-move highlights, and clock fallback.</div>
       </div>
     </div>
 
-    <div class="ep-ftr">Original by SaverinOnRails &amp; ferdianhafid · Modified by Skyblocknooobb</div>
+    <div class="ep-ftr">
+      <span>Chess.com · Stockfish 19</span>
+      <span>SaverinOnRails · ferdianhafid · Skyblocknooobb</span>
+    </div>
   `;
   document.body.appendChild(wrap);
 
   const pill = document.createElement('button');
   pill.className = 'ep-pill';
-  pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round"/></svg><span id="ep-pill-txt">EvalPulse</span>`;
+  pill.innerHTML = `
+    <span class="ep-pill-dot" id="ep-pill-dot"></span>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="ep-pill-txt" id="ep-pill-txt">EvalPulse</span>
+  `;
   document.body.appendChild(pill);
 
-  wrap.querySelectorAll('.ep-tab').forEach(btn => {
-    btn.onclick = () => {
-      wrap.querySelectorAll('.ep-tab').forEach(b => b.classList.remove('act'));
-      wrap.querySelectorAll('.ep-pane').forEach(p => p.classList.remove('act'));
-      btn.classList.add('act');
-      document.getElementById('pane-' + btn.dataset.t).classList.add('act');
-    };
+  function setTab(tabName) {
+    activeTab = tabName;
+    wrap.querySelectorAll('.ep-tab').forEach(b => b.classList.toggle('act', b.dataset.t === tabName));
+    wrap.querySelectorAll('.ep-pane').forEach(p => p.classList.toggle('act', p.id === 'pane-' + tabName));
+    saveCfg();
+  }
+
+  function applySavedPos() {
+    if (!savedPos || typeof savedPos.left !== 'number' || typeof savedPos.top !== 'number') return;
+    wrap.style.right = 'auto';
+    wrap.style.bottom = 'auto';
+    const maxL = Math.max(4, window.innerWidth - (wrap.offsetWidth || 360) - 4);
+    const maxT = Math.max(4, window.innerHeight - (wrap.offsetHeight || 180) - 4);
+    const left = Math.max(4, Math.min(maxL, savedPos.left));
+    const top = Math.max(4, Math.min(maxT, savedPos.top));
+    wrap.style.left = left + 'px';
+    wrap.style.top = top + 'px';
+  }
+
+  function applyCompactState() {
+    wrap.classList.toggle('compact', isCompact);
+  }
+
+  function applyMinimizedState() {
+    wrap.classList.toggle('hidden', isMinimized);
+    pill.classList.toggle('vis', isMinimized);
+  }
+
+  setTab(activeTab);
+  applyCompactState();
+  applyMinimizedState();
+  requestAnimationFrame(applySavedPos);
+
+  window.addEventListener('resize', () => {
+    if (savedPos && !isMinimized) applySavedPos();
   });
 
-  document.getElementById('ep-min').onclick = () => { wrap.classList.add('hidden'); pill.classList.add('vis'); };
-  pill.onclick = () => { wrap.classList.remove('hidden'); pill.classList.remove('vis'); };
+  function showToast(msg) {
+    const el = document.getElementById('ep-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('vis');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('vis'), 2800);
+  }
+
+  function updateTurnBadge(state) {
+    const badge = document.getElementById('ep-turn');
+    const txt = document.getElementById('ep-turn-txt');
+    const dot = document.getElementById('ep-pill-dot');
+    const sdot = document.getElementById('ep-strip-dot');
+    if (!badge || !txt) return;
+    badge.classList.remove('you', 'opp');
+    dot?.classList.remove('you', 'opp');
+    sdot?.classList.remove('you', 'opp');
+    if (state === 'you') {
+      badge.classList.add('you');
+      dot?.classList.add('you');
+      sdot?.classList.add('you');
+      txt.textContent = 'Your turn';
+    } else if (state === 'opp') {
+      badge.classList.add('opp');
+      dot?.classList.add('opp');
+      sdot?.classList.add('opp');
+      txt.textContent = 'Opponent';
+    } else {
+      txt.textContent = 'Idle';
+    }
+  }
+
+  function formatEval(whiteCp, mate) {
+    if (mate !== null) return whiteCp >= 0 ? `+M${Math.abs(mate)}` : `-M${Math.abs(mate)}`;
+    return whiteCp > 0 ? `+${(whiteCp / 100).toFixed(1)}` : (whiteCp / 100).toFixed(1);
+  }
+
+  function updateEvalBar(whiteCp, mate) {
+    const fill = document.getElementById('ep-eval-fill');
+    const sfill = document.getElementById('ep-strip-fill');
+    const evEl = document.getElementById('ep-ev');
+    if (!fill || !evEl) return;
+
+    let pct = 50;
+    if (mate !== null) {
+      pct = whiteCp >= 0 ? 100 : 0;
+    } else {
+      const clamped = Math.max(-800, Math.min(800, whiteCp));
+      pct = Math.max(4, Math.min(96, 50 + (clamped / 800) * 46));
+    }
+    const widthStr = `${pct.toFixed(1)}%`;
+    fill.style.width = widthStr;
+    if (sfill) sfill.style.width = widthStr;
+
+    evEl.classList.remove('pos', 'neg');
+    let barColor = '#22d3ee';
+    if (whiteCp > 80) {
+      evEl.classList.add('pos');
+      barColor = '#10b981';
+    } else if (whiteCp < -80) {
+      evEl.classList.add('neg');
+      barColor = '#fb7185';
+    }
+    fill.style.background = barColor;
+    if (sfill) sfill.style.background = barColor;
+  }
+
+  function updateDiagLine() {
+    const el = document.getElementById('ep-diag');
+    if (!el) return;
+    if (!lastDepth) {
+      el.textContent = '';
+      return;
+    }
+    const npsTxt = lastNps >= 1000 ? `${Math.round(lastNps / 1000)}k nps` : `${lastNps} nps`;
+    el.textContent = `d${lastDepth} · ${npsTxt}`;
+  }
+
+  function renderCandidateLines(list) {
+    const box = document.getElementById('ep-lines');
+    if (!box) return;
+    if (!list || list.length <= 1) {
+      box.classList.remove('vis');
+      box.innerHTML = '';
+      return;
+    }
+    box.classList.add('vis');
+    box.innerHTML = list.slice(0, 3).map(c => {
+      const wcp = currentSide === 'b' ? -c.cp : c.cp;
+      const ev = formatEval(wcp, c.mate);
+      const mv = `${c.move.slice(0,2)} → ${c.move.slice(2,4)}`;
+      return `<div class="ep-line-item"><span>${mv}</span><span class="ep-line-ev">${ev}</span></div>`;
+    }).join('');
+  }
+
+  wrap.querySelectorAll('.ep-tab').forEach(btn => {
+    btn.onclick = () => setTab(btn.dataset.t);
+  });
+
+  document.getElementById('ep-compact').onclick = () => {
+    isCompact = !isCompact;
+    applyCompactState();
+    saveCfg();
+    if (savedPos) applySavedPos();
+  };
+
+  document.getElementById('ep-min').onclick = () => {
+    isMinimized = true;
+    applyMinimizedState();
+    saveCfg();
+  };
+  pill.onclick = () => {
+    isMinimized = false;
+    applyMinimizedState();
+    saveCfg();
+    requestAnimationFrame(applySavedPos);
+  };
 
   let drag = null;
   const hdr = document.getElementById('ep-drag-hdr');
@@ -291,52 +1013,81 @@
     if (e.target.closest('button')) return;
     const r = wrap.getBoundingClientRect();
     drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
-    wrap.style.left = r.left + 'px'; wrap.style.top = r.top + 'px';
-    wrap.style.right = 'auto'; wrap.style.bottom = 'auto';
+    wrap.style.left = r.left + 'px';
+    wrap.style.top = r.top + 'px';
+    wrap.style.right = 'auto';
+    wrap.style.bottom = 'auto';
   });
-  hdr.addEventListener('pointermove', e => {
+  window.addEventListener('pointermove', e => {
     if (!drag) return;
-    wrap.style.left = Math.max(4, Math.min(window.innerWidth - wrap.offsetWidth - 4, drag.l + (e.clientX - drag.x))) + 'px';
-    wrap.style.top = Math.max(4, Math.min(window.innerHeight - wrap.offsetHeight - 4, drag.t + (e.clientY - drag.y))) + 'px';
+    const left = Math.max(4, Math.min(window.innerWidth - wrap.offsetWidth - 4, drag.l + (e.clientX - drag.x)));
+    const top = Math.max(4, Math.min(window.innerHeight - wrap.offsetHeight - 4, drag.t + (e.clientY - drag.y)));
+    wrap.style.left = left + 'px';
+    wrap.style.top = top + 'px';
+    savedPos = { left, top };
   });
-  hdr.addEventListener('pointerup', () => { drag = null; });
+  window.addEventListener('pointerup', () => {
+    if (drag) {
+      drag = null;
+      saveCfg();
+    }
+  });
+  window.addEventListener('pointercancel', () => { drag = null; });
 
   document.getElementById('ep-style').onchange = e => { activeStyle = e.target.value; saveCfg(); };
   document.getElementById('ep-elo').onchange = e => {
-    let v = parseInt(e.target.value, 10) || 1600;
+    const v = parseInt(e.target.value, 10) || 1600;
     if (v >= 3200) { isMaxElo = true; targetElo = 3650; e.target.value = 3200; }
     else { isMaxElo = false; targetElo = Math.max(800, Math.min(3190, v)); e.target.value = targetElo; }
     saveCfg();
   };
   document.getElementById('ep-dep').onchange = e => {
     targetDepth = Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 14));
-    e.target.value = targetDepth; saveCfg();
+    e.target.value = targetDepth;
+    saveCfg();
   };
   document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
   document.getElementById('ep-timepress').onchange = e => { timePressureSim = e.target.checked; saveCfg(); };
-  document.getElementById('ep-delay').onchange = e => { autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2)); e.target.value = autoDelaySec; saveCfg(); };
-  document.getElementById('ep-var').onchange = e => { humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)); e.target.value = humanVarPct; saveCfg(); };
+  document.getElementById('ep-delay').onchange = e => {
+    autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2));
+    e.target.value = autoDelaySec;
+    saveCfg();
+  };
+  document.getElementById('ep-var').onchange = e => {
+    humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0));
+    e.target.value = humanVarPct;
+    saveCfg();
+  };
   document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
-  document.getElementById('ep-showthr').onchange = e => { showThreat = e.target.checked; saveCfg(); };
+  document.getElementById('ep-showthr').onchange = e => {
+    showThreat = e.target.checked;
+    saveCfg();
+    if (activeArrows.primary) {
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
+    }
+  };
   document.getElementById('ep-threads').onchange = e => {
     engineThreads = parseInt(e.target.value, 10);
     saveCfg();
-    NativeStockfish.setOption('Threads', engineThreads);
+    nativeSetOption('Threads', engineThreads);
   };
   document.getElementById('ep-hash').onchange = e => {
     engineHash = parseInt(e.target.value, 10);
     saveCfg();
-    NativeStockfish.setOption('Hash', engineHash);
+    nativeSetOption('Hash', engineHash);
   };
 
   function getBoardElement() {
-    return document.querySelector('wc-chess-board') || document.querySelector('cg-board');
+    return document.querySelector('wc-chess-board');
+  }
+
+  function isBoardFlipped(board) {
+    return Boolean(board && board.classList.contains('flipped'));
   }
 
   function getPlayerClockSeconds() {
     const clockEl = document.querySelector('.clock-player-component.player-bottom .clock-time-monospace') ||
                     document.querySelector('.clock-bottom .clock-time-monospace') ||
-                    document.querySelector('.rclock-bottom .time') ||
                     document.querySelector('.clock-bottom');
     if (!clockEl) return 999;
     const txt = clockEl.textContent.trim().replace(/\s+/g, '');
@@ -352,8 +1103,8 @@
   function getTimePressureTier() {
     if (!timePressureSim) return 'normal';
     const secs = getPlayerClockSeconds();
-    if (secs < 60) return 'panic';     // Under 1 minute
-    if (secs < 120) return 'trouble';  // Under 2 minutes
+    if (secs < 60) return 'panic';
+    if (secs < 120) return 'trouble';
     return 'normal';
   }
 
@@ -381,7 +1132,7 @@
     autoPlayTimer = setTimeout(() => {
       if (!running || !autoPlay) return;
       const rect = board.getBoundingClientRect();
-      const flipped = board.classList.contains('flipped');
+      const flipped = isBoardFlipped(board);
       const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
       let fx = m[uci[0]], fy = parseInt(uci[1], 10) - 1;
       let tx = m[uci[2]], ty = parseInt(uci[3], 10) - 1;
@@ -418,35 +1169,15 @@
 
     const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
     let wk = 0, bk = 0, total = 0;
-    const pieces = board.querySelectorAll('.piece, piece');
+    const pieces = board.querySelectorAll('.piece');
     for (const p of pieces) {
       let type = null, sq = null;
       for (const c of p.classList) {
-        if (c.length === 2 && (c[0] === 'w' || c[0] === 'b')) type = c;
+        if (c.length === 2 && (c[0] === 'w' || c[0] === 'b') && 'prnbqk'.includes(c[1])) type = c;
         else if (c.startsWith('square-')) sq = c.slice(7);
       }
-      if (!type) {
-        if (p.classList.contains('white')) type = 'w';
-        else if (p.classList.contains('black')) type = 'b';
-        for (const c of p.classList) {
-          if (['p','r','n','b','q','k'].includes(c)) type += c;
-        }
-      }
-      if (!sq) {
-        const style = p.getAttribute('style') || '';
-        const match = style.match(/transform: translate\((\d+(?:\.\d+)?)px,\s*(\d+(?:\.\d+)?)px\)/);
-        if (match) {
-          const px = parseFloat(match[1]), py = parseFloat(match[2]);
-          const sqSize = board.clientWidth / 8;
-          const fx = Math.round(px / sqSize);
-          const fy = Math.round(py / sqSize);
-          const files = 'abcdefgh';
-          sq = files[board.classList.contains('flipped') ? (7 - fx) : fx] + (board.classList.contains('flipped') ? (fy + 1) : (8 - fy));
-        }
-      }
-
       if (!type || !sq || sq.length < 2) continue;
-      const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
+      const f = parseInt(sq[0], 10) - 1;
       const r = parseInt(sq[1], 10) - 1;
       if (f >= 0 && f < 8 && r >= 0 && r < 8) {
         const ch = type[0] === 'b' ? type[1] : type[1].toUpperCase();
@@ -472,25 +1203,120 @@
     }).join('/');
   }
 
-  function detectLastMoveAndTurn(grid, fallback) {
+  function isReddishColor(colorStr) {
+    if (!colorStr) return false;
+    const m = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!m) return false;
+    const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+    return r > 170 && r > g + 55 && r > b + 55;
+  }
+
+  function detectActiveClockSide() {
+    const ccBottom = document.querySelector('.clock-player-component.player-bottom.clock-player-turn, .clock-bottom.clock-player-turn');
+    const ccTop = document.querySelector('.clock-player-component.player-top.clock-player-turn, .clock-top.clock-player-turn');
+    if (ccBottom && !ccTop) return playerColor;
+    if (ccTop && !ccBottom) return playerColor === 'w' ? 'b' : 'w';
+    return null;
+  }
+
+  function detectTurnFromHighlights(grid) {
     const board = getBoardElement();
-    if (board) {
-      for (const hl of board.querySelectorAll('.highlight, .selected')) {
-        const sc = Array.from(hl.classList).find(c => c.startsWith('square-'));
-        if (!sc) continue;
-        const sq = sc.slice(7);
-        const f = sq.charCodeAt(0) >= 97 ? sq.charCodeAt(0) - 97 : parseInt(sq[0], 10) - 1;
-        const r = parseInt(sq[1], 10) - 1;
-        const pc = grid?.[7 - r]?.[f];
-        if (pc) {
-          const movedSide = pc === pc.toUpperCase() ? 'w' : 'b';
-          return movedSide === 'w' ? 'b' : 'w';
+    if (!board) return null;
+
+    const lastMovePieces = [];
+    for (const hl of board.querySelectorAll('.highlight')) {
+      if (hl.classList.contains('selected') || hl.classList.contains('premove')) continue;
+      const clsStr = hl.className || '';
+      if (typeof clsStr === 'string' && /premove|arrow|selected/i.test(clsStr)) continue;
+      const bg = window.getComputedStyle(hl).backgroundColor;
+      if (isReddishColor(bg)) continue;
+
+      let sq = null;
+      for (const c of hl.classList) {
+        if (c.startsWith('square-')) { sq = c.slice(7); break; }
+      }
+      if (!sq || sq.length < 2) continue;
+
+      const f = parseInt(sq[0], 10) - 1;
+      const r = parseInt(sq[1], 10) - 1;
+      if (f < 0 || f > 7 || r < 0 || r > 7) continue;
+      const pc = grid[7 - r][f];
+      if (pc) {
+        lastMovePieces.push(pc === pc.toUpperCase() ? 'w' : 'b');
+      }
+    }
+
+    if (lastMovePieces.length > 0) {
+      const unique = [...new Set(lastMovePieces)];
+      if (unique.length === 1) {
+        return unique[0] === 'w' ? 'b' : 'w';
+      }
+    }
+    return null;
+  }
+
+  function diffGrids(oldG, newG) {
+    const added = [];
+    const removed = [];
+    let oldCount = 0;
+    let newCount = 0;
+
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const a = oldG[r][f];
+        const b = newG[r][f];
+        if (a) oldCount++;
+        if (b) newCount++;
+        if (a !== b) {
+          if (a) removed.push({ r, f, pc: a, color: a === a.toUpperCase() ? 'w' : 'b' });
+          if (b) added.push({ r, f, pc: b, color: b === b.toUpperCase() ? 'w' : 'b' });
         }
       }
     }
-    if (gridToPlacement(grid) === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') {
-      return 'w';
+
+    const addedColors = [...new Set(added.map(x => x.color))];
+    return { added, removed, addedColors, isCapture: newCount < oldCount };
+  }
+
+  function updateFenStateFromDiff(oldG, newG, nextSide) {
+    if (!oldG) { epSquare = '-'; return; }
+    const diff = diffGrids(oldG, newG);
+
+    epSquare = '-';
+    if (diff.added.length === 1 && diff.removed.length === 1) {
+      const src = diff.removed[0];
+      const dst = diff.added[0];
+      if (src.pc === 'P' && dst.pc === 'P' && src.f === dst.f && src.r === 6 && dst.r === 4) {
+        epSquare = 'abcdefgh'[dst.f] + '3';
+      } else if (src.pc === 'p' && dst.pc === 'p' && src.f === dst.f && src.r === 1 && dst.r === 3) {
+        epSquare = 'abcdefgh'[dst.f] + '6';
+      }
     }
+
+    const pawnMoved = diff.added.some(x => x.pc === 'P' || x.pc === 'p') ||
+                      diff.removed.some(x => x.pc === 'P' || x.pc === 'p');
+    if (diff.isCapture || pawnMoved) halfMoveClock = 0;
+    else halfMoveClock++;
+
+    if (nextSide === 'w' && diff.added.length > 0) fullMoveNumber++;
+  }
+
+  function resolveTurn(oldG, newG, fallback) {
+    if (gridToPlacement(newG) === START_PLACEMENT) return 'w';
+
+    if (oldG) {
+      const diff = diffGrids(oldG, newG);
+      if (diff.addedColors.length === 1) {
+        return diff.addedColors[0] === 'w' ? 'b' : 'w';
+      }
+    }
+
+    const hlSide = detectTurnFromHighlights(newG);
+    if (hlSide) return hlSide;
+
+    const clkSide = detectActiveClockSide();
+    if (clkSide) return clkSide;
+
     return fallback;
   }
 
@@ -513,24 +1339,19 @@
     const top = list[0];
     const tier = getTimePressureTier();
 
-    // Time-pressure inaccuracy & blunder injection (<2m and <1m)
     if (tier !== 'normal' && list.length > 1) {
       const roll = Math.random();
       if (tier === 'panic' && roll < 0.55) {
-        // Under 1m: pick from MultiPV 2-4 within 260cp (allows mistakes/blunders without instant mate-in-1 suicide)
         const pool = list.slice(1).filter(c => (top.cp - c.cp) <= 260 && (c.mate === null || c.mate > -2));
         if (pool.length > 0) {
           const chosen = pool[Math.floor(Math.random() * pool.length)];
           const loss = top.cp - chosen.cp;
-          const tag = loss > 140 ? 'Panic Blunder (<1m)' : 'Panic Mistake (<1m)';
-          return { cand: chosen, note: tag };
+          return { cand: chosen, note: loss > 140 ? 'Panic Blunder (<1m)' : 'Panic Mistake (<1m)' };
         }
       } else if (tier === 'trouble' && roll < 0.35) {
-        // Under 2m: pick MultiPV 2 or 3 within 115cp (simulates rushed inaccuracies)
         const pool = list.slice(1, 3).filter(c => (top.cp - c.cp) <= 115 && c.mate === null);
         if (pool.length > 0) {
-          const chosen = pool[Math.floor(Math.random() * pool.length)];
-          return { cand: chosen, note: 'Time Trouble Inaccuracy (<2m)' };
+          return { cand: pool[Math.floor(Math.random() * pool.length)], note: 'Time Trouble Inaccuracy (<2m)' };
         }
       }
     }
@@ -629,129 +1450,235 @@
     board.appendChild(svg);
   }
 
-  window.onNativeSfLine = function(line) {
+  function renderAnalysis(list, isFinal) {
+    if (!list.length) return;
+    const top = list[0];
+    const whiteCp = currentSide === 'b' ? -top.cp : top.cp;
+    const evStr = formatEval(whiteCp, top.mate);
+
+    document.getElementById('ep-ev').textContent = evStr;
+    document.getElementById('ep-strip-ev').textContent = evStr;
+    updateEvalBar(whiteCp, top.mate);
+    updateDiagLine();
+    renderCandidateLines(list);
+
+    if (currentSide === playerColor) {
+      updateTurnBadge('you');
+      const g = prevGrid || getBoardGrid();
+      const picked = pickPersonalityMove(list, g);
+      const chosen = picked.cand;
+      const mvText = `${chosen.move.slice(0,2)} → ${chosen.move.slice(2,4)}`;
+      document.getElementById('ep-mv').textContent = mvText;
+      document.getElementById('ep-strip-mv').textContent = mvText;
+      document.getElementById('ep-pill-txt').textContent = `${mvText}  ${evStr}`;
+      document.getElementById('ep-rs').textContent = isFinal
+        ? `${picked.note} · ${chosen.move}`
+        : `Refining · ${chosen.move}`;
+      document.getElementById('ep-th').textContent = (showThreat && chosen.reply)
+        ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}`
+        : '';
+      drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
+      if (isFinal) executeAutoPlayMove(chosen.move);
+    } else {
+      updateTurnBadge('opp');
+      document.getElementById('ep-mv').textContent = 'Opponent turn';
+      document.getElementById('ep-strip-mv').textContent = 'Opp';
+      document.getElementById('ep-pill-txt').textContent = `Opp  ${evStr}`;
+      document.getElementById('ep-rs').textContent = predictedReply
+        ? `Expected reply: ${predictedReply.slice(0,2)} → ${predictedReply.slice(2,4)}`
+        : 'Waiting for opponent move...';
+      document.getElementById('ep-th').textContent = '';
+    }
+  }
+
+  window.onNativeSfLine = function(line, reqId) {
     if (!running) return;
+    if (typeof reqId === 'number' && reqId > 0 && reqId !== currentRequestId) {
+      return;
+    }
+
     if (line.startsWith('info') && line.includes(' pv ')) {
       const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
       const pv = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)(?:\s+([a-h][1-8][a-h][1-8][qrbn]?))?/);
       const cpM = line.match(/score cp (-?\d+)/);
       const mtM = line.match(/score mate (-?\d+)/);
+      const dpM = line.match(/\bdepth (\d+)/);
+      const npsM = line.match(/\bnps (\d+)/);
+      if (dpM) lastDepth = parseInt(dpM[1], 10);
+      if (npsM) lastNps = parseInt(npsM[1], 10);
+
       if (pv) {
         const mate = mtM ? parseInt(mtM[1], 10) : null;
         const cp = mate !== null ? (mate > 0 ? 10000 - mate : -10000 - mate) : (cpM ? parseInt(cpM[1], 10) : 0);
         pvCandidates[mpv] = { move: pv[1], reply: pv[2] || null, cp, mate };
         if (mpv === 1) predictedReply = pv[2] || null;
+
+        // Progressive live updates: show suggestions immediately once depth >= 6
+        const now = Date.now();
+        if (lastDepth >= 6 && now - lastLiveRenderTs > 75) {
+          lastLiveRenderTs = now;
+          const list = Object.keys(pvCandidates).sort((a,b)=>a-b).map(k=>pvCandidates[k]);
+          renderAnalysis(list, false);
+        }
       }
     } else if (line.startsWith('bestmove')) {
       const list = Object.keys(pvCandidates).sort((a,b)=>a-b).map(k=>pvCandidates[k]);
       pvCandidates = {};
-      if (!list.length) return;
-      const top = list[0];
-      const whiteCp = currentSide === 'b' ? -top.cp : top.cp;
-
-      const evStr = top.mate !== null ? `M${Math.abs(top.mate)}` : (whiteCp > 0 ? `+${(whiteCp/100).toFixed(1)}` : (whiteCp/100).toFixed(1));
-      document.getElementById('ep-ev').textContent = evStr;
-
-      if (currentSide === playerColor) {
-        const g = getBoardGrid();
-        const picked = pickPersonalityMove(list, g);
-        const chosen = picked.cand;
-        const mvText = `${chosen.move.slice(0,2)} → ${chosen.move.slice(2,4)}`;
-        document.getElementById('ep-mv').textContent = mvText;
-        document.getElementById('ep-pill-txt').textContent = `${mvText} (${evStr})`;
-        document.getElementById('ep-rs').textContent = `${picked.note} · ${chosen.move}`;
-        document.getElementById('ep-th').textContent = (showThreat && chosen.reply) ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}` : '';
-        drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
-        executeAutoPlayMove(chosen.move);
-      } else {
-        document.getElementById('ep-mv').textContent = 'Opponent turn';
-        document.getElementById('ep-pill-txt').textContent = `Opp (${evStr})`;
-        document.getElementById('ep-rs').textContent = 'Evaluating opponent response...';
-        document.getElementById('ep-th').textContent = '';
-
-        if (predictedReply) {
-          const g = getBoardGrid();
-          if (g) {
-            const fen = buildFen(g, currentSide);
-            NativeStockfish.analyze(fen, targetElo, targetDepth, activeStyle, isMaxElo, true);
-          }
-        }
-      }
+      renderAnalysis(list, true);
     }
   };
+
+  function syncBoardState(force) {
+    if (!running) return;
+    const board = getBoardElement();
+    if (!board) return;
+
+    const newPlayerColor = isBoardFlipped(board) ? 'b' : 'w';
+    const orientationChanged = newPlayerColor !== playerColor;
+    playerColor = newPlayerColor;
+
+    const ng = getBoardGrid();
+    if (!ng) return;
+    const np = gridToPlacement(ng);
+
+    if (!force && !orientationChanged && np === lastPlacement) {
+      const clkSide = detectActiveClockSide();
+      if (clkSide && clkSide !== currentSide) {
+        currentSide = clkSide;
+        updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
+        pvCandidates = {};
+        lastDepth = 0;
+        nativeAnalyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
+      }
+      return;
+    }
+
+    if (np === START_PLACEMENT) {
+      castlingState = { K: true, Q: true, k: true, q: true };
+      epSquare = '-';
+      halfMoveClock = 0;
+      fullMoveNumber = 1;
+      currentSide = 'w';
+    } else {
+      const nextSide = resolveTurn(prevGrid, ng, force ? playerColor : (currentSide === 'w' ? 'b' : 'w'));
+      if (np !== lastPlacement) {
+        updateFenStateFromDiff(prevGrid, ng, nextSide);
+      }
+      currentSide = nextSide;
+    }
+
+    prevGrid = ng;
+    lastPlacement = np;
+    updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
+
+    clearTimeout(autoPlayTimer);
+    document.getElementById('ep-arrow-svg')?.remove();
+    activeArrows.primary = null;
+    pvCandidates = {};
+    lastDepth = 0;
+    lastLiveRenderTs = 0;
+
+    if (currentSide === playerColor) {
+      document.getElementById('ep-mv').textContent = 'Analyzing...';
+      document.getElementById('ep-strip-mv').textContent = '...';
+    } else {
+      document.getElementById('ep-mv').textContent = 'Opponent turn';
+      document.getElementById('ep-strip-mv').textContent = 'Opp';
+      document.getElementById('ep-th').textContent = '';
+    }
+
+    nativeAnalyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
+  }
+
+  function scheduleSync() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      clearTimeout(maxWaitTimer);
+      maxWaitTimer = null;
+      syncBoardState(false);
+    }, 30);
+
+    if (!maxWaitTimer) {
+      maxWaitTimer = setTimeout(() => {
+        clearTimeout(debounceTimer);
+        maxWaitTimer = null;
+        syncBoardState(false);
+      }, 80);
+    }
+  }
 
   function startEngineSession() {
     const board = getBoardElement();
     if (!board) return false;
     running = true;
     const btn = document.getElementById('ep-start');
-    btn.textContent = '■ Stop Analysis';
+    btn.innerHTML = `${ICON_STOP}<span>Stop Analysis</span>`;
     btn.classList.add('stop');
 
-    playerColor = board.classList.contains('flipped') ? 'b' : 'w';
+    playerColor = isBoardFlipped(board) ? 'b' : 'w';
     castlingState = { K: true, Q: true, k: true, q: true };
     epSquare = '-';
     halfMoveClock = 0;
     fullMoveNumber = 1;
+    prevGrid = null;
+    lastPlacement = '';
 
-    const g = getBoardGrid();
-    if (g) {
-      lastPlacement = gridToPlacement(g);
-      currentSide = detectLastMoveAndTurn(g, playerColor);
-      pvCandidates = {};
-      NativeStockfish.analyze(buildFen(g, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
-    }
+    syncBoardState(true);
 
     boardObserver?.disconnect();
-    boardObserver = new MutationObserver(() => {
+    boardObserver = new MutationObserver(mutations => {
+      const onlyOwnOverlay = mutations.every(m => {
+        if (m.target && m.target.id === 'ep-arrow-svg') return true;
+        if (m.target && m.target.closest && m.target.closest('#ep-arrow-svg')) return true;
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        return nodes.length > 0 && nodes.every(n => n.id === 'ep-arrow-svg');
+      });
+      if (onlyOwnOverlay) return;
+
       if (activeArrows.primary && !document.getElementById('ep-arrow-svg')) {
         drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
       }
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        const ng = getBoardGrid();
-        if (!ng) return;
-        const np = gridToPlacement(ng);
-        if (np === lastPlacement) return;
-
-        epSquare = '-';
-        if (Math.abs(lastPlacement.length - np.length) > 0) halfMoveClock = 0; else halfMoveClock++;
-        fullMoveNumber++;
-
-        lastPlacement = np;
-        currentSide = detectLastMoveAndTurn(ng, currentSide === 'w' ? 'b' : 'w');
-
-        document.getElementById('ep-arrow-svg')?.remove();
-        activeArrows.primary = null;
-        pvCandidates = {};
-        NativeStockfish.analyze(buildFen(ng, currentSide), targetElo, targetDepth, activeStyle, isMaxElo, false);
-      }, 260);
+      scheduleSync();
     });
     boardObserver.observe(board, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+
+    clearInterval(pollTimer);
+    pollTimer = setInterval(() => syncBoardState(false), 380);
     return true;
   }
 
   function stopEngineSession() {
     running = false;
     clearTimeout(autoPlayTimer);
+    clearTimeout(debounceTimer);
+    clearTimeout(maxWaitTimer);
+    maxWaitTimer = null;
+    clearInterval(pollTimer);
     boardObserver?.disconnect();
-    NativeStockfish.stop();
+    nativeStop();
     document.getElementById('ep-arrow-svg')?.remove();
     activeArrows.primary = null;
+    lastDepth = 0;
+    updateDiagLine();
+    renderCandidateLines([]);
     const btn = document.getElementById('ep-start');
-    btn.textContent = '▶ Start Analysis';
+    btn.innerHTML = `${ICON_PLAY}<span>Start Analysis</span>`;
     btn.classList.remove('stop');
+    updateTurnBadge('idle');
     document.getElementById('ep-mv').textContent = 'Stopped';
+    document.getElementById('ep-strip-mv').textContent = 'Idle';
+    document.getElementById('ep-rs').textContent = 'Analysis paused. Tap Start to resume.';
+    document.getElementById('ep-th').textContent = '';
     document.getElementById('ep-pill-txt').textContent = 'EvalPulse';
   }
 
   document.getElementById('ep-start').onclick = () => {
     if (running) stopEngineSession();
-    else if (!startEngineSession()) alert('Open a game board on Chess.com / Lichess first!');
+    else if (!startEngineSession()) showToast('Open a board on Chess.com first.');
   };
 
   setInterval(() => {
-    if (autoStart && !running && getBoardElement()?.querySelector('.piece, piece')) {
+    if (autoStart && !running && getBoardElement()?.querySelector('.piece')) {
       startEngineSession();
     }
   }, 1200);
