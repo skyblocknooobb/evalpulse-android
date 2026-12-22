@@ -131,8 +131,8 @@ class MainActivity : AppCompatActivity() {
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, value: Int) {
                 if (index != current) return
-                progress.progress = value
-                progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
+                this@MainActivity.progress.progress = value
+                this@MainActivity.progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
             }
         }
         loadUrl(pages[index].url)
@@ -140,7 +140,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun show(index: Int) {
         current = index
-        progress.visibility = View.INVISIBLE
+        this@MainActivity.progress.visibility = View.INVISIBLE
         val page = pages[index]
         val web = page.web ?: createWeb(index).also { page.web = it; content.addView(it) }
         pages.forEachIndexed { i, p ->
