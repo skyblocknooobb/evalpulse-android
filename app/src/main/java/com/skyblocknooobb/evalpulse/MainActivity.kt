@@ -3,11 +3,10 @@ package com.skyblocknooobb.evalpulse
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.Log
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -23,13 +22,10 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.pow
@@ -39,38 +35,54 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
+        private const val APP_VERSION = "3.5.0"
+        private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 
-    // --- Review tab (EvalPulse Review) engine ---
-    private val worker = Executors.newSingleThreadExecutor()
-    private var engine: java.lang.Process? = null
-    private var reader: BufferedReader? = null
-    private var lastThreads = -1
-    private var lastHash = -1
-    private var lastMultiPv = -1
-    private var lastLimitStrength: Boolean? = null
-    private var lastElo = -1
-    private var lastSkillLevel = -1
-
-    private var isDestroyedFlag = false
-
-    private class Page(val label: String, val icon: String, val url: String) {
+    private class SitePage(val label: String, val icon: String, val url: String) {
         var web: WebView? = null
         lateinit var tab: TextView
     }
 
     private val pages = listOf(
-        Page("Review", "\u265E", "file:///android_asset/review.html"),
-        Page("Chess.com", "\u265F", "https://www.chess.com/play"),
-        Page("Lichess", "\u265C", "https://lichess.org"),
-        Page("TakeTakeTake", "\u265B", "https://taketaketake.com")
+        SitePage("Chess.com", "\u265F", "https://www.chess.com/play"),
+        SitePage("Lichess", "\u265C", "https://lichess.org"),
+        SitePage("TakeTakeTake", "\u265B", "https://taketaketake.com")
     )
-    private var current = 0
+
+    @Volatile private var currentTab = 0
+    @Volatile private var isDestroyedFlag = false
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
 
+    // Cached scripts read once from assets
+    private var coreJsCache: String? = null
+    private var sidebarJsCache: String? = null
+
+    // Shared lazily-started Stockfish 19 native process
+    private var sfProcess: java.lang.Process? = null
+    private var sfWriter: BufferedWriter? = null
+    private var sfReader: BufferedReader? = null
+    private val sfLock = Any()
+    private val sfStarted = AtomicBoolean(false)
+    private val activeRequestId = AtomicInteger(0)
+    private val latestRequestId = AtomicInteger(0)
+    private val waitingForReady = AtomicBoolean(false)
+    private var pendingCommands: List<String>? = null
+    private var pendingRequestId: Int = 0
+    private var activeTabForRequest: Int = 0
+
+    // Cached UCI options to avoid redundant setoption overhead
+    private var lastHash = -1
+    private var lastThreads = -1
+    private var lastMultiPv = -1
+    private var lastLimitStrength: Boolean? = null
+    private var lastElo = -1
+    private var lastSkillLevel = -1
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.parseColor("#101622")
         window.navigationBarColor = Color.parseColor("#101622")
@@ -80,73 +92,115 @@ class MainActivity : AppCompatActivity() {
             progressTintList = ColorStateList.valueOf(Color.parseColor("#22d3ee"))
             visibility = View.INVISIBLE
         }
-        val bar = LinearLayout(this).apply { setBackgroundColor(Color.parseColor("#101622")) }
-        pages.forEachIndexed { i, page ->
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#101622"))
+        }
+
+        pages.forEachIndexed { index, page ->
             page.tab = TextView(this).apply {
                 text = "${page.icon}\n${page.label}"
                 gravity = Gravity.CENTER
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                setOnClickListener { if (i == current && i > 0) page.web?.loadUrl(page.url) else show(i) }
+                setOnClickListener {
+                    if (index == currentTab) {
+                        page.web?.reload()
+                    } else {
+                        showTab(index)
+                    }
+                }
             }
-            bar.addView(page.tab, LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            bar.addView(
+                page.tab,
+                LinearLayout.LayoutParams(0, dp(56), 1f).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+            )
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#131A26"))
-            fitsSystemWindows = true
-            addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
-            addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(bar)
-        })
-        show(0)
+
+        setContentView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#131A26"))
+                fitsSystemWindows = true
+                addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
+                addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(bar)
+            }
+        )
+
+        showTab(0)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val web = pages[current].web
+                val web = pages[currentTab].web
                 when {
-                    current == 0 -> finish()
                     web?.canGoBack() == true -> web.goBack()
-                    else -> show(0)
+                    currentTab != 0 -> showTab(0)
+                    else -> finish()
                 }
             }
         })
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWeb(index: Int): WebView = WebView(this).apply {
+    private fun createWebView(index: Int): WebView = WebView(this).apply {
         setBackgroundColor(Color.parseColor("#131A26"))
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.userAgentString = settings.userAgentString.replace("; wv", "")
-        // Only the local review page may talk to the engine.
-        if (index == 0) addJavascriptInterface(Bridge(), "Engine")
+        addJavascriptInterface(StockfishBridge(index), "NativeStockfish")
+
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val scheme = request.url.scheme
-                // Keep the engine page local; ignore app-only links on sites.
-                return if (index == 0) scheme != "file" else scheme != "https"
+                return request.url.scheme != "https"
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url != null && SUPPORTED_HOSTS.any { url.contains(it, ignoreCase = true) }) {
+                    injectSidebar(view)
+                }
             }
         }
+
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, value: Int) {
-                if (index != current) return
+                if (index != currentTab) return
                 this@MainActivity.progress.progress = value
                 this@MainActivity.progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
             }
         }
+
         loadUrl(pages[index].url)
     }
 
-    private fun show(index: Int) {
-        current = index
-        this@MainActivity.progress.visibility = View.INVISIBLE
-        val page = pages[index]
-        val web = page.web ?: createWeb(index).also { page.web = it; content.addView(it) }
-        pages.forEachIndexed { i, p ->
-            p.web?.visibility = if (p.web === web) View.VISIBLE else View.GONE
-            p.tab.setTextColor(Color.parseColor(if (i == index) "#22d3ee" else "#94a3b8"))
-            p.tab.background = GradientDrawable().apply {
+    private fun showTab(index: Int) {
+        val prevIndex = currentTab
+        if (prevIndex != index) {
+            stopCurrentEngine()
+            pages[prevIndex].web?.evaluateJavascript(
+                "window.__epStopSession && window.__epStopSession();",
+                null
+            )
+        }
+
+        currentTab = index
+        progress.visibility = View.INVISIBLE
+        val target = pages[index]
+        val web = target.web ?: createWebView(index).also {
+            target.web = it
+            content.addView(it)
+        }
+
+        pages.forEachIndexed { i, page ->
+            page.web?.visibility = if (page.web === web) View.VISIBLE else View.GONE
+            page.tab.setTextColor(Color.parseColor(if (i == index) "#22d3ee" else "#94a3b8"))
+            page.tab.background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
                 setColor(Color.parseColor(if (i == index) "#1c2536" else "#101622"))
             }
@@ -155,195 +209,324 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    inner class Bridge {
-        /** Searches run sequentially on a single worker thread so output never mixes. */
-        @JavascriptInterface
-        fun analyze(id: Int, fen: String, depth: Int, lines: Int, elo: Int, threads: Int, hashMb: Int) {
-            if (fen.contains('\n') || fen.contains('\r')) return
-            worker.execute {
-                val reply = JSONObject().put("id", id)
-                try {
-                    val result = search(
-                        fen = fen,
-                        depth = depth.coerceIn(4, 24),
-                        lines = lines.coerceIn(1, 4),
-                        elo = elo,
-                        threads = threads.coerceIn(1, 4),
-                        hashMb = hashMb.coerceIn(16, 256)
+    private fun loadAssetCached(name: String): String {
+        return when (name) {
+            "evalpulse-core.js" -> coreJsCache ?: assets.open(name).bufferedReader().use { it.readText() }.also { coreJsCache = it }
+            "sidebar.js" -> sidebarJsCache ?: assets.open(name).bufferedReader().use { it.readText() }.also { sidebarJsCache = it }
+            else -> assets.open(name).bufferedReader().use { it.readText() }
+        }
+    }
+
+    private fun injectSidebar(view: WebView?) {
+        if (view == null) return
+        try {
+            val coreJs = loadAssetCached("evalpulse-core.js")
+            val sidebarJs = loadAssetCached("sidebar.js")
+            view.evaluateJavascript(coreJs) {
+                view.evaluateJavascript(sidebarJs, null)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to inject EvalPulse v$APP_VERSION sidebar", e)
+        }
+    }
+
+    // =========================================================================
+    // Native Stockfish 19 Streaming Engine (Lazy-started & Shared)
+    // =========================================================================
+
+    private fun ensureEngineStarted() {
+        if (sfStarted.get() && sfProcess != null) return
+        synchronized(sfLock) {
+            if (sfStarted.get() && sfProcess != null) return
+            try {
+                val libPath = "${applicationInfo.nativeLibraryDir}/libstockfish19.so"
+                val proc = ProcessBuilder(libPath).redirectErrorStream(true).start()
+                sfProcess = proc
+                sfWriter = BufferedWriter(OutputStreamWriter(proc.outputStream))
+                sfReader = BufferedReader(InputStreamReader(proc.inputStream))
+                sfStarted.set(true)
+
+                resetOptionCacheLocked()
+                val startupThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+                lastThreads = startupThreads
+                lastHash = 64
+
+                sendBatchLocked(
+                    listOf(
+                        "uci",
+                        "setoption name Hash value 64",
+                        "setoption name Threads value $startupThreads",
+                        "setoption name Move Overhead value 10",
+                        "setoption name Ponder value false",
+                        "isready"
                     )
-                    reply.put("lines", result.lines)
-                    reply.put("depth", result.depth)
-                    reply.put("nps", result.nps)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Stockfish search failed", e)
-                    resetEngine()
-                    reply.put("error", e.message ?: "Engine failed")
-                }
-                runOnUiThread {
-                    pages[0].web?.let { web ->
-                        web.evaluateJavascript("window.onEngine && window.onEngine($reply);", null)
+                )
+
+                Thread({
+                    try {
+                        while (!isDestroyedFlag) {
+                            val line = sfReader?.readLine() ?: break
+
+                            if (line == "readyok") {
+                                synchronized(sfLock) {
+                                    if (waitingForReady.get()) {
+                                        val cmds = pendingCommands
+                                        val reqId = pendingRequestId
+                                        pendingCommands = null
+                                        waitingForReady.set(false)
+                                        if (cmds != null) {
+                                            activeRequestId.set(reqId)
+                                            sendBatchLocked(cmds)
+                                        }
+                                    }
+                                }
+                                continue
+                            }
+
+                            val reqId = activeRequestId.get()
+                            if (waitingForReady.get() && (line.startsWith("info") || line.startsWith("bestmove"))) {
+                                continue
+                            }
+                            if (reqId == 0 && (line.startsWith("info") || line.startsWith("bestmove"))) {
+                                continue
+                            }
+
+                            val targetTab = activeTabForRequest
+                            if (targetTab != currentTab) continue
+
+                            val escaped = escapeForJs(line)
+                            runOnUiThread {
+                                if (!isDestroyedFlag && targetTab == currentTab) {
+                                    pages[targetTab].web?.evaluateJavascript(
+                                        "window.onNativeSfLine && window.onNativeSfLine('$escaped', $reqId);",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (!isDestroyedFlag) {
+                            Log.e(TAG, "Stockfish reader thread stopped", e)
+                        }
+                    } finally {
+                        sfStarted.set(false)
                     }
-                }
+                }, "StockfishReader").start()
+            } catch (e: Exception) {
+                sfStarted.set(false)
+                Log.e(TAG, "Failed to start native Stockfish 19 binary", e)
             }
         }
     }
 
-    private data class SearchResult(val lines: JSONArray, val depth: Int, val nps: Int)
-
-    private fun send(cmd: String) {
-        val out = engine!!.outputStream
-        out.write("$cmd\n".toByteArray())
-        out.flush()
-    }
-
-    private fun readUntil(prefix: String, onLine: (String) -> Unit = {}) {
-        while (true) {
-            val line = reader!!.readLine() ?: error("Engine stopped")
-            onLine(line)
-            if (line.startsWith(prefix)) return
-        }
-    }
-
-    private fun resetEngine() {
-        try { engine?.destroy() } catch (_: Exception) {}
-        engine = null
-        reader = null
-        lastThreads = -1
+    private fun resetOptionCacheLocked() {
         lastHash = -1
+        lastThreads = -1
         lastMultiPv = -1
         lastLimitStrength = null
         lastElo = -1
         lastSkillLevel = -1
     }
 
-    private fun search(fen: String, depth: Int, lines: Int, elo: Int, threads: Int, hashMb: Int): SearchResult {
-        var optionsChanged = false
-        if (engine == null) {
-            engine = ProcessBuilder("${applicationInfo.nativeLibraryDir}/libstockfish19.so")
-                .redirectErrorStream(true).start()
-            reader = engine!!.inputStream.bufferedReader()
-            send("uci")
-            readUntil("uciok")
-            send("setoption name Move Overhead value 10")
-            send("setoption name Ponder value false")
-            optionsChanged = true
-        }
+    private fun escapeForJs(input: String): String =
+        input
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "")
+            .replace("\n", "\\n")
 
-        if (lastHash != hashMb) {
-            send("setoption name Hash value $hashMb")
-            lastHash = hashMb
-            optionsChanged = true
+    private fun sendBatchLocked(cmds: List<String>) {
+        try {
+            val writer = sfWriter ?: return
+            for (cmd in cmds) {
+                writer.write("$cmd\n")
+            }
+            writer.flush()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send UCI batch", e)
         }
-        if (lastThreads != threads) {
-            send("setoption name Threads value $threads")
-            lastThreads = threads
-            optionsChanged = true
+    }
+
+    private fun sendUci(cmd: String) {
+        synchronized(sfLock) {
+            try {
+                sfWriter?.write("$cmd\n")
+                sfWriter?.flush()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to send UCI command: $cmd", e)
+            }
         }
-        if (lastMultiPv != lines) {
-            send("setoption name MultiPV value $lines")
-            lastMultiPv = lines
-            optionsChanged = true
+    }
+
+    private fun stopCurrentEngine() {
+        latestRequestId.incrementAndGet()
+        synchronized(sfLock) {
+            pendingCommands = null
+            activeRequestId.set(0)
+            waitingForReady.set(false)
+            try {
+                sfWriter?.write("stop\n")
+                sfWriter?.flush()
+            } catch (_: Exception) {}
         }
+    }
+
+    private fun buildSearchCommands(
+        fen: String,
+        elo: Int,
+        depth: Int,
+        multiPv: Int,
+        threads: Int,
+        hashMb: Int,
+        isMaxElo: Boolean
+    ): List<String> {
+        val safeDepth = depth.coerceIn(1, 30)
+        val safeMultiPv = multiPv.coerceIn(1, 4)
+        val safeThreads = threads.coerceIn(1, 4)
+        val safeHash = hashMb.coerceIn(16, 256)
+        val safeElo = elo.coerceIn(800, 3200)
 
         val maxTime = when {
-            depth <= 8 -> 140
-            depth <= 12 -> 300
-            depth <= 16 -> 650
-            depth <= 20 -> 1200
-            else -> 2000
+            safeDepth <= 8 -> 140
+            safeDepth <= 12 -> 280
+            safeDepth <= 16 -> 520
+            safeDepth <= 22 -> 950
+            else -> 1600
         }
 
-        // Full Elo range: 0 or >=3200 = Max, 1320..3190 = UCI_Elo, 800..1319 = Skill Level + node limit
-        val goCmd: String
-        if (elo <= 0 || elo >= 3200) {
+        val cmds = mutableListOf<String>()
+
+        if (lastHash != safeHash) {
+            cmds.add("setoption name Hash value $safeHash")
+            lastHash = safeHash
+        }
+        if (lastThreads != safeThreads) {
+            cmds.add("setoption name Threads value $safeThreads")
+            lastThreads = safeThreads
+        }
+        if (lastMultiPv != safeMultiPv) {
+            cmds.add("setoption name MultiPV value $safeMultiPv")
+            lastMultiPv = safeMultiPv
+        }
+
+        if (isMaxElo || safeElo >= 3200) {
             if (lastLimitStrength != false) {
-                send("setoption name UCI_LimitStrength value false")
+                cmds.add("setoption name UCI_LimitStrength value false")
                 lastLimitStrength = false
-                optionsChanged = true
             }
             if (lastSkillLevel != 20) {
-                send("setoption name Skill Level value 20")
+                cmds.add("setoption name Skill Level value 20")
                 lastSkillLevel = 20
-                optionsChanged = true
             }
-            goCmd = "go depth $depth movetime $maxTime"
-        } else if (elo >= 1320) {
+            cmds.add("position fen $fen")
+            cmds.add("go depth $safeDepth movetime $maxTime")
+        } else if (safeElo >= 1320) {
             if (lastLimitStrength != true) {
-                send("setoption name UCI_LimitStrength value true")
+                cmds.add("setoption name UCI_LimitStrength value true")
                 lastLimitStrength = true
-                optionsChanged = true
             }
-            val clamped = elo.coerceIn(1320, 3190)
+            val clamped = safeElo.coerceIn(1320, 3190)
             if (lastElo != clamped) {
-                send("setoption name UCI_Elo value $clamped")
+                cmds.add("setoption name UCI_Elo value $clamped")
                 lastElo = clamped
-                optionsChanged = true
             }
-            goCmd = "go depth $depth movetime $maxTime"
+            cmds.add("position fen $fen")
+            cmds.add("go depth $safeDepth movetime $maxTime")
         } else {
-            val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
+            val ratio = ((safeElo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
             val skill = (ratio * 3f).roundToInt()
             val nodes = (60 + ratio.pow(2) * 1400).roundToInt()
             if (lastLimitStrength != false) {
-                send("setoption name UCI_LimitStrength value false")
+                cmds.add("setoption name UCI_LimitStrength value false")
                 lastLimitStrength = false
-                optionsChanged = true
             }
             if (lastSkillLevel != skill) {
-                send("setoption name Skill Level value $skill")
+                cmds.add("setoption name Skill Level value $skill")
                 lastSkillLevel = skill
-                optionsChanged = true
             }
-            goCmd = "go nodes $nodes"
+            cmds.add("position fen $fen")
+            cmds.add("go nodes $nodes")
         }
 
-        // Skip redundant isready round-trip when options haven't changed
-        if (optionsChanged) {
-            send("isready")
-            readUntil("readyok")
-        }
+        return cmds
+    }
 
-        send("position fen $fen")
-        send(goCmd)
+    inner class StockfishBridge(private val tabIndex: Int) {
+        @JavascriptInterface
+        fun getVersion(): String = APP_VERSION
 
-        val best = sortedMapOf<Int, JSONObject>()
-        val pvPattern = Regex("""\bmultipv (\d+).*?\bscore (cp|mate) (-?\d+).*?\bpv (\S+)(?:\s+(\S+))?""")
-        val depthPattern = Regex("""\bdepth (\d+)""")
-        val npsPattern = Regex("""\bnps (\d+)""")
-        var reachedDepth = 0
-        var reachedNps = 0
-
-        readUntil("bestmove") { line ->
-            // Only info lines carry scores; skip regex work on the rest.
-            if (!line.startsWith("info ")) return@readUntil
-            depthPattern.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { reachedDepth = it }
-            npsPattern.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { reachedNps = it }
-            pvPattern.find(line)?.destructured?.let { (rank, type, value, move, replyMove) ->
-                val v = value.toInt()
-                val cp = if (type == "cp") v else if (v > 0) 10000 - v else -10000 - v
-                val obj = JSONObject()
-                    .put("cp", cp)
-                    .put("type", type)
-                    .put("raw", v)
-                    .put("move", move)
-                if (replyMove.isNotEmpty()) obj.put("reply", replyMove)
-                best[rank.toInt()] = obj
+        @JavascriptInterface
+        fun setOption(name: String, value: String) {
+            val cleanName = name.trim()
+            val cleanValue = value.trim()
+            if (cleanName.contains('\n') || cleanValue.contains('\n')) return
+            if (cleanName !in setOf("Threads", "Hash", "MultiPV")) return
+            ensureEngineStarted()
+            synchronized(sfLock) {
+                when (cleanName) {
+                    "Threads" -> lastThreads = cleanValue.toIntOrNull()?.coerceIn(1, 4) ?: lastThreads
+                    "Hash" -> lastHash = cleanValue.toIntOrNull()?.coerceIn(16, 256) ?: lastHash
+                    "MultiPV" -> lastMultiPv = cleanValue.toIntOrNull()?.coerceIn(1, 4) ?: lastMultiPv
+                }
             }
+            sendUci("setoption name $cleanName value $cleanValue")
         }
-        return SearchResult(JSONArray(best.values.toList()), reachedDepth, reachedNps)
+
+        @JavascriptInterface
+        fun analyze(
+            fen: String,
+            elo: Int,
+            depth: Int,
+            multiPv: Int,
+            threads: Int,
+            hashMb: Int,
+            isMaxElo: Boolean
+        ): Int {
+            if (tabIndex != currentTab) return -1
+            if (fen.isBlank() || fen.contains('\n') || fen.contains('\r')) return -1
+            ensureEngineStarted()
+            val reqId = latestRequestId.incrementAndGet()
+            synchronized(sfLock) {
+                activeTabForRequest = tabIndex
+                val cmds = buildSearchCommands(fen, elo, depth, multiPv, threads, hashMb, isMaxElo)
+                pendingCommands = cmds
+                pendingRequestId = reqId
+                activeRequestId.set(0)
+                waitingForReady.set(true)
+                try {
+                    sfWriter?.write("stop\n")
+                    sfWriter?.write("isready\n")
+                    sfWriter?.flush()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to queue Stockfish analysis", e)
+                    waitingForReady.set(false)
+                    pendingCommands = null
+                }
+            }
+            return reqId
+        }
+
+        @JavascriptInterface
+        fun stop() {
+            if (tabIndex != currentTab) return
+            stopCurrentEngine()
+        }
     }
 
     override fun onDestroy() {
         isDestroyedFlag = true
-        worker.shutdownNow()
-        try {
-            engine?.outputStream?.apply {
-                write("quit\n".toByteArray())
-                flush()
-            }
-        } catch (_: Exception) {}
-        resetEngine()
-
+        if (sfStarted.get()) {
+            sendUci("quit")
+        }
+        synchronized(sfLock) {
+            try { sfWriter?.close() } catch (_: Exception) {}
+            try { sfReader?.close() } catch (_: Exception) {}
+            try { sfProcess?.destroy() } catch (_: Exception) {}
+            sfWriter = null
+            sfReader = null
+            sfProcess = null
+            sfStarted.set(false)
+        }
         pages.forEach { it.web?.destroy() }
         super.onDestroy()
     }
