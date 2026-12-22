@@ -502,7 +502,7 @@
         <input type="checkbox" id="chk-fast" checked>
       </label>
       <div class="status-line" style="font-size:10.5px;color:var(--muted);">
-        Fast Batch Review searches 2 candidate lines per move during full-game scanning (much quicker) while still detecting "only move" (!) and all blunder badges.
+        Fast Batch Review searches 2 candidate lines per move during full-game scanning (much quicker) while still finding your mistakes.
       </div>
     </div>
 
@@ -516,12 +516,14 @@
         <div class="lbl">Opponent Elo (3200=Max) <b id="ev">1600</b></div>
         <input id="elo" type="range" min="800" max="3200" step="20" value="1600">
       </div>
+      <details style="margin-bottom:10px;">
+      <summary style="cursor:pointer;padding:8px 0;">Advanced</summary>
       <div class="field">
         <div class="lbl">Engine Threads</div>
         <select id="threads">
           <option value="1">1 Thread</option>
-          <option value="2" selected>2 Threads</option>
-          <option value="4">4 Threads</option>
+          <option value="2">2 Threads</option>
+          <option value="4" selected>4 Threads</option>
         </select>
       </div>
       <div class="field">
@@ -541,6 +543,7 @@
           <option value="4">4 Lines</option>
         </select>
       </div>
+      </details>
       <div class="field">
         <div class="lbl">Practice Personality</div>
         <select id="style">
@@ -568,18 +571,6 @@
         <li><span class="swatch" style="background:#22d3ee"></span><b>Cyan:</b> Stockfish #1 best move</li>
         <li><span class="swatch" style="background:#10b981"></span><b>Emerald:</b> Alternative #2 line</li>
         <li><span class="swatch" style="background:#fb7185"></span><b>Rose dashed:</b> Opponent threat arrow</li>
-      </ul>
-
-      <div class="about-sec">Move-Quality Badges</div>
-      <ul class="about-list">
-        <li><b>📖 Book:</b> Matches local ECO opening book</li>
-        <li><b>!! Brilliant:</b> Best move involving a piece sacrifice</li>
-        <li><b>! Great:</b> Only strong move (big gap vs #2 line)</li>
-        <li><b>⭐ Best:</b> Matches Stockfish's top choice</li>
-        <li><b>!? Interesting:</b> Creative sacrifice within safe eval</li>
-        <li><b>?! Inaccuracy:</b> Minor win-probability drop (5–10%)</li>
-        <li><b>? Mistake:</b> Clear mistake (10–20% drop)</li>
-        <li><b>?? Blunder:</b> Severe blunder (20%+ drop)</li>
       </ul>
 
       <div class="about-sec">Practice Personalities</div>
@@ -735,11 +726,14 @@ function hasEngine() {
   return typeof window.Engine !== 'undefined' && window.Engine && typeof window.Engine.analyze === 'function';
 }
 
+const cache = new Map();
 function ask(fen, depth = +$('depth').value, lines = +$('lines').value, elo = 0) {
   if (!hasEngine()) return Promise.reject(new Error('Stockfish native bridge not available'));
+  const key = [fen, depth, lines].join('|');
+  if (!elo && cache.has(key)) return Promise.resolve(cache.get(key));
   return new Promise((ok, no) => {
     const id = ++gen;
-    waiting[id] = { ok, no };
+    waiting[id] = { ok: r => { if (!elo) cache.set(key, r); ok(r); }, no };
     Engine.analyze(id, fen, depth, lines, elo, +$('threads').value, +$('hash').value);
   });
 }
@@ -762,12 +756,6 @@ function evaluate(fen, overrideLines) {
 const win = cp => 100 / (1 + Math.exp(-0.00368 * cp));
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
-function badgeClass(t) {
-  return ({
-    '📖': 'bdg-book', '!!': 'bdg-brill', '!': 'bdg-great', '⭐': 'bdg-best',
-    '!?': 'bdg-good', '?!': 'bdg-inacc', '?': 'bdg-mist', '??': 'bdg-blund'
-  })[t] || '';
-}
 
 function classify(i) {
   const m = moves[i], a = res[i], b = res[i + 1];
@@ -976,15 +964,35 @@ function retry() {
   draw();
 }
 
+function choosePromotion(c, src, dst, done) {
+  const opts = c.moves({ square: src, verbose: true }).filter(m => m.to === dst && m.promotion);
+  if (!opts.length) return done(undefined);
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;gap:8px';
+  for (const [p, name] of [['q','Queen'],['r','Rook'],['b','Bishop'],['n','Knight']]) {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = name;
+    btn.onclick = () => { box.remove(); done(p); };
+    box.appendChild(btn);
+  }
+  box.onclick = e => { if (e.target === box) box.remove(); };
+  document.body.appendChild(box);
+}
+
 function tap(q) {
   if (game) {
     if (game.turn() !== game.you) return;
     const p = game.get(q);
     if (p && p.color === game.turn()) { from = q; return draw(); }
     if (!from) return;
-    try { game.move({ from, to: q, promotion: 'q' }); } catch (e) { return; }
-    from = null; draw();
-    if (!game.isGameOver()) reply();
+    const c = game, src = from;
+    choosePromotion(c, src, q, p => {
+      if (game !== c || c.turn() !== c.you) return;
+      try { c.move({ from: src, to: q, promotion: p }); } catch (e) { return; }
+      from = null; draw();
+      if (!c.isGameOver()) reply();
+    });
     return;
   }
   if (quiz === null) return;
@@ -993,13 +1001,17 @@ function tap(q) {
   if (p && p.color === c.turn()) { from = q; return draw(); }
   if (!from) return;
   if (!c.moves({ square: from, verbose: true }).some(m => m.to === q)) return;
-  const best = res[quiz]?.[0]?.move || '';
-  const ok = best.startsWith(from + q);
+  const i = quiz, src = from;
+  choosePromotion(c, src, q, p => {
+  if (quiz !== i) return;
+  const best = res[i]?.[0]?.move || '';
+  const ok = best === src + q + (p || '');
   quiz = null; from = null; threatArrow = null;
   draw();
   $('info').textContent = ok
     ? `Correct! ${best.slice(0,2)} → ${best.slice(2,4)} is the engine's best move.`
     : `Not quite — engine prefers ${best.slice(0,2)} → ${best.slice(2,4)}. Tap Retry Mistake for another.`;
+  });
 }
 
 function sqCoords(sq) {
@@ -1049,9 +1061,7 @@ function drawSummaryOnly() {
   $('info').textContent = note;
   $('diag').textContent = lastDepth ? `Stockfish 19 · d${lastDepth} · ${Math.round(lastNps / 1000)}k nps` : '';
   $('list').innerHTML = moves.map((m, i) => {
-    const t = tags[i] || '';
-    const cls = badgeClass(t);
-    return `<span class="mv-chip ${i + 1 === at ? 'on' : ''}" onclick="go(${i + 1})">${i % 2 ? '' : (i / 2 + 1) + '.'}${m.san}${t ? ` <b class="${cls}">${t}</b>` : ''}</span>`;
+    return `<span class="mv-chip ${i + 1 === at ? 'on' : ''}" onclick="go(${i + 1})">${i % 2 ? '' : (i / 2 + 1) + '.'}${m.san}</span>`;
   }).join('');
 }
 
@@ -1121,7 +1131,7 @@ function draw() {
     $('info').textContent = 'Find a stronger move than what was played. Tap a piece, then destination.';
     $('pv-list').innerHTML = '';
   } else {
-    $('mv-title').textContent = at ? `${Math.ceil(at / 2)}${moves[at - 1].color === 'w' ? '.' : '...'} ${moves[at - 1].san} ${tags[at - 1] || ''}` : 'Start position';
+    $('mv-title').textContent = at ? `${Math.ceil(at / 2)}${moves[at - 1].color === 'w' ? '.' : '...'} ${moves[at - 1].san}` : 'Start position';
     $('info').textContent = note || (fens.length ? 'Use < / > or tap the graph to step through moves.' : 'Tap Sidebar to paste a PGN or load the sample game.');
     const lines = res[at] || [];
     const mult = fens[at]?.split(' ')[1] === 'w' ? 1 : -1;

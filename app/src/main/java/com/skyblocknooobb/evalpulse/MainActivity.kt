@@ -314,6 +314,8 @@ class MainActivity : AppCompatActivity() {
         var reachedNps = 0
 
         readUntil("bestmove") { line ->
+            // Only info lines carry scores; skip regex work on the rest.
+            if (!line.startsWith("info ")) return@readUntil
             depthPattern.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { reachedDepth = it }
             npsPattern.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { reachedNps = it }
             pvPattern.find(line)?.destructured?.let { (rank, type, value, move, replyMove) ->
