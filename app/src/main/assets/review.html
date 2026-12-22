@@ -560,7 +560,7 @@
     <div class="sb-pane" id="sb-about">
       <div class="about-sec">EvalPulse v3.1</div>
       <div class="status-line" style="margin-bottom:8px;">
-        Post-game PGN review &amp; practice companion powered by local ARM64 Stockfish 19. The Chess.com tab is kept clean with no live-game overlay, autoplay, or anti-detection features.
+        Post-game PGN review &amp; practice companion powered by local ARM64 Stockfish 19. The Chess.com tab includes the live board-scraping and SVG arrow overlay (without autoplay or move-automation features).
       </div>
 
       <div class="about-sec">Arrow Legend</div>
@@ -600,7 +600,7 @@
 <script>var exports={}</script>
 <script src="chess.js"></script>
 <script>
-const Chess = exports.Chess;
+// chess.js already declares top-level `class Chess` in classic script mode.
 const $ = id => document.getElementById(id);
 
 const STORE = 'evalpulse_review_v31';

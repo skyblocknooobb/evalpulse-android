@@ -1,9 +1,9 @@
 (function() {
-  if (window.__epV27Injected) return;
-  window.__epV27Injected = true;
+  if (window.__epV311Injected) return;
+  window.__epV311Injected = true;
 
-  const STORE = 'evalpulse_v27_cfg';
-  const LEGACY_STORES = ['evalpulse_v26_cfg', 'evalpulse_v25_cfg'];
+  const STORE = 'evalpulse_v311_overlay_cfg';
+  const LEGACY_STORES = ['evalpulse_v27_cfg', 'evalpulse_v26_cfg', 'evalpulse_v25_cfg'];
   let cfg = {};
   try {
     let raw = localStorage.getItem(STORE);
@@ -23,13 +23,9 @@
   let activeStyle = cfg.style ?? 'best';
   let showThreat = cfg.showThreat ?? true;
   let autoStart = cfg.autoStart ?? false;
-  let autoPlay = cfg.autoPlay ?? false;
-  let autoDelaySec = cfg.autoDelaySec ?? 1.2;
-  let humanVarPct = cfg.humanVarPct ?? 35;
-  let timePressureSim = cfg.timePressureSim ?? true;
   let engineThreads = cfg.threads ?? 2;
   let engineHash = cfg.hash ?? 64;
-  let activeTab = cfg.activeTab ?? 'analyze';
+  let activeTab = (cfg.activeTab && cfg.activeTab !== 'auto') ? cfg.activeTab : 'analyze';
   let isMinimized = cfg.isMinimized ?? false;
   let isCompact = cfg.isCompact ?? false;
   let savedPos = cfg.pos ?? null;
@@ -54,7 +50,6 @@
   let maxWaitTimer = null;
   let pollTimer = null;
   let toastTimer = null;
-  let autoPlayTimer = null;
 
   const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 
@@ -99,8 +94,7 @@
     try {
       localStorage.setItem(STORE, JSON.stringify({
         elo: targetElo, isMaxElo, depth: targetDepth, style: activeStyle,
-        showThreat, autoStart, autoPlay, autoDelaySec, humanVarPct,
-        timePressureSim, threads: engineThreads, hash: engineHash,
+        showThreat, autoStart, threads: engineThreads, hash: engineHash,
         activeTab, isMinimized, isCompact, pos: savedPos
       }));
     } catch {}
@@ -686,7 +680,6 @@
       </div>
       <div class="ep-tabs">
         <button class="ep-tab" data-t="analyze">Analyze</button>
-        <button class="ep-tab" data-t="auto">Auto</button>
         <button class="ep-tab" data-t="config">Config</button>
         <button class="ep-tab" data-t="about">About</button>
       </div>
@@ -760,32 +753,6 @@
       </div>
     </div>
 
-    <div class="ep-pane" id="pane-auto">
-      <label class="ep-toggle-row">
-        <span>Enable Autoplay Moves</span>
-        <input type="checkbox" id="ep-autoplay" ${autoPlay?'checked':''}>
-        <span class="ep-switch"></span>
-      </label>
-      <label class="ep-toggle-row">
-        <span>Time-Pressure Panic (&lt;2m / &lt;1m)</span>
-        <input type="checkbox" id="ep-timepress" ${timePressureSim?'checked':''}>
-        <span class="ep-switch"></span>
-      </label>
-      <div class="ep-grid-2">
-        <div class="ep-field">
-          <label class="ep-lbl" for="ep-delay">Base Delay (sec)</label>
-          <input type="number" step="0.1" min="0.2" max="15" class="ep-inp" id="ep-delay" value="${autoDelaySec}">
-        </div>
-        <div class="ep-field">
-          <label class="ep-lbl" for="ep-var">Pacing Var %</label>
-          <input type="number" step="5" min="0" max="80" class="ep-inp" id="ep-var" value="${humanVarPct}">
-        </div>
-      </div>
-      <div class="ep-note">
-        Under 2:00, moves speed up and allow inaccuracies. Under 1:00, moves snap rapidly with higher blunder risk.
-      </div>
-    </div>
-
     <div class="ep-pane" id="pane-config">
       <div class="ep-grid-2">
         <div class="ep-field">
@@ -820,8 +787,8 @@
 
     <div class="ep-pane" id="pane-about">
       <div class="ep-about-box">
-        <div class="ep-about-title">EvalPulse v2.7</div>
-        <div>Local ARM64 Stockfish 19 overlay for Chess.com with live streaming analysis.</div>
+        <div class="ep-about-title">EvalPulse v3.1.1</div>
+        <div>Local ARM64 Stockfish 19 board overlay for Chess.com with live streaming analysis and SVG arrows (no autoplay).</div>
 
         <div class="ep-about-sec">Arrow Legend</div>
         <ul class="ep-legend">
@@ -1046,18 +1013,6 @@
     e.target.value = targetDepth;
     saveCfg();
   };
-  document.getElementById('ep-autoplay').onchange = e => { autoPlay = e.target.checked; saveCfg(); };
-  document.getElementById('ep-timepress').onchange = e => { timePressureSim = e.target.checked; saveCfg(); };
-  document.getElementById('ep-delay').onchange = e => {
-    autoDelaySec = Math.max(0.2, Math.min(15, parseFloat(e.target.value) || 1.2));
-    e.target.value = autoDelaySec;
-    saveCfg();
-  };
-  document.getElementById('ep-var').onchange = e => {
-    humanVarPct = Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0));
-    e.target.value = humanVarPct;
-    saveCfg();
-  };
   document.getElementById('ep-autostart').onchange = e => { autoStart = e.target.checked; saveCfg(); };
   document.getElementById('ep-showthr').onchange = e => {
     showThreat = e.target.checked;
@@ -1083,84 +1038,6 @@
 
   function isBoardFlipped(board) {
     return Boolean(board && board.classList.contains('flipped'));
-  }
-
-  function getPlayerClockSeconds() {
-    const clockEl = document.querySelector('.clock-player-component.player-bottom .clock-time-monospace') ||
-                    document.querySelector('.clock-bottom .clock-time-monospace') ||
-                    document.querySelector('.clock-bottom');
-    if (!clockEl) return 999;
-    const txt = clockEl.textContent.trim().replace(/\s+/g, '');
-    if (txt.includes(':')) {
-      const parts = txt.split(':').map(Number);
-      if (parts.some(isNaN)) return 999;
-      return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
-    }
-    const sec = parseFloat(txt);
-    return isNaN(sec) ? 999 : sec;
-  }
-
-  function getTimePressureTier() {
-    if (!timePressureSim) return 'normal';
-    const secs = getPlayerClockSeconds();
-    if (secs < 60) return 'panic';
-    if (secs < 120) return 'trouble';
-    return 'normal';
-  }
-
-  function executeAutoPlayMove(uci) {
-    clearTimeout(autoPlayTimer);
-    if (!autoPlay || !running || !uci || uci.length < 4) return;
-    const board = getBoardElement();
-    if (!board) return;
-
-    const tier = getTimePressureTier();
-    let effectiveDelay = autoDelaySec;
-    let effectiveVar = humanVarPct;
-
-    if (tier === 'panic') {
-      effectiveDelay = Math.max(0.25, autoDelaySec * 0.30);
-      effectiveVar = Math.min(80, humanVarPct + 25);
-    } else if (tier === 'trouble') {
-      effectiveDelay = Math.max(0.45, autoDelaySec * 0.60);
-      effectiveVar = Math.min(80, humanVarPct + 12);
-    }
-
-    const jitter = 1 + ((Math.random() * 2 - 1) * (effectiveVar / 100));
-    const waitMs = Math.max(160, Math.round(effectiveDelay * 1000 * jitter));
-
-    autoPlayTimer = setTimeout(() => {
-      if (!running || !autoPlay) return;
-      const rect = board.getBoundingClientRect();
-      const flipped = isBoardFlipped(board);
-      const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
-      let fx = m[uci[0]], fy = parseInt(uci[1], 10) - 1;
-      let tx = m[uci[2]], ty = parseInt(uci[3], 10) - 1;
-      if (flipped) { fx = 7 - fx; fy = 7 - fy; tx = 7 - tx; ty = 7 - ty; }
-
-      const sqW = rect.width / 8, sqH = rect.height / 8;
-      const x1 = rect.left + (fx + 0.5) * sqW, y1 = rect.top + (7 - fy + 0.5) * sqH;
-      const x2 = rect.left + (tx + 0.5) * sqW, y2 = rect.top + (7 - ty + 0.5) * sqH;
-
-      const fire = (type, x, y) => {
-        const el = document.elementFromPoint(x, y) || board;
-        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1 }));
-        el.dispatchEvent(new MouseEvent(type.replace('pointer', 'mouse'), { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-      };
-
-      fire('pointerdown', x1, y1);
-      fire('pointerup', x1, y1);
-      setTimeout(() => {
-        fire('pointerdown', x2, y2);
-        fire('pointerup', x2, y2);
-        if (uci.length === 5) {
-          setTimeout(() => {
-            const promo = document.querySelector(`.promotion-piece.${playerColor}${uci[4]}`);
-            promo?.click();
-          }, 140);
-        }
-      }, 70);
-    }, waitMs);
   }
 
   function getBoardGrid() {
@@ -1337,28 +1214,8 @@
 
   function pickPersonalityMove(list, grid) {
     const top = list[0];
-    const tier = getTimePressureTier();
-
-    if (tier !== 'normal' && list.length > 1) {
-      const roll = Math.random();
-      if (tier === 'panic' && roll < 0.55) {
-        const pool = list.slice(1).filter(c => (top.cp - c.cp) <= 260 && (c.mate === null || c.mate > -2));
-        if (pool.length > 0) {
-          const chosen = pool[Math.floor(Math.random() * pool.length)];
-          const loss = top.cp - chosen.cp;
-          return { cand: chosen, note: loss > 140 ? 'Panic Blunder (<1m)' : 'Panic Mistake (<1m)' };
-        }
-      } else if (tier === 'trouble' && roll < 0.35) {
-        const pool = list.slice(1, 3).filter(c => (top.cp - c.cp) <= 115 && c.mate === null);
-        if (pool.length > 0) {
-          return { cand: pool[Math.floor(Math.random() * pool.length)], note: 'Time Trouble Inaccuracy (<2m)' };
-        }
-      }
-    }
-
     if (activeStyle === 'best' || list.length === 1) {
-      const suffix = tier === 'panic' ? ' · Panic (<1m)' : (tier === 'trouble' ? ' · Rushed (<2m)' : '');
-      return { cand: top, note: 'Engine Top Line' + suffix };
+      return { cand: top, note: 'Engine Top Line' };
     }
 
     const m = { a:0,b:1,c:2,d:3,e:4,f:5,g:6,h:7 };
@@ -1478,7 +1335,6 @@
         ? `Threat: ${chosen.reply.slice(0,2)} → ${chosen.reply.slice(2,4)}`
         : '';
       drawArrows(chosen.move, top.move, chosen.reply, playerColor === 'b');
-      if (isFinal) executeAutoPlayMove(chosen.move);
     } else {
       updateTurnBadge('opp');
       document.getElementById('ep-mv').textContent = 'Opponent turn';
@@ -1571,7 +1427,6 @@
     lastPlacement = np;
     updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
 
-    clearTimeout(autoPlayTimer);
     document.getElementById('ep-arrow-svg')?.remove();
     activeArrows.primary = null;
     pvCandidates = {};
@@ -1649,7 +1504,6 @@
 
   function stopEngineSession() {
     running = false;
-    clearTimeout(autoPlayTimer);
     clearTimeout(debounceTimer);
     clearTimeout(maxWaitTimer);
     maxWaitTimer = null;

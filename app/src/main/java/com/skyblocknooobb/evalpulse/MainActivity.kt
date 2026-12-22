@@ -21,7 +21,12 @@ import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -31,20 +36,38 @@ class MainActivity : AppCompatActivity() {
         private const val TAG = "EvalPulse"
     }
 
+    // --- Review tab (EvalPulse Review) engine ---
     private val worker = Executors.newSingleThreadExecutor()
     private var engine: java.lang.Process? = null
     private var reader: BufferedReader? = null
-    private lateinit var reviewWebView: WebView
-    private lateinit var browserWebView: WebView
-    private var showingReview = true
-
-    // Cache last-sent UCI options so Stockfish keeps its hash hot and avoids redundant resets
     private var lastThreads = -1
     private var lastHash = -1
     private var lastMultiPv = -1
     private var lastLimitStrength: Boolean? = null
     private var lastElo = -1
     private var lastSkillLevel = -1
+
+    // --- Chess.com tab (overlay.js) streaming engine (lazy-started) ---
+    private var sfProcess: java.lang.Process? = null
+    private var sfWriter: BufferedWriter? = null
+    private var sfReader: BufferedReader? = null
+    private val sfWriterLock = Any()
+    private val sfStarted = AtomicBoolean(false)
+    private val activeRequestId = AtomicInteger(0)
+    private val latestRequestId = AtomicInteger(0)
+    private val waitingForReady = AtomicBoolean(false)
+    private var pendingCommands: List<String>? = null
+    private var pendingRequestId: Int = 0
+    private var sfLastMultiPv: Int = -1
+    private var sfLastLimitStrength: Boolean? = null
+    private var sfLastElo: Int = -1
+    private var sfLastSkillLevel: Int = -1
+
+    private var isDestroyedFlag = false
+
+    private lateinit var reviewWebView: WebView
+    private lateinit var browserWebView: WebView
+    private var showingReview = true
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +77,7 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = Color.parseColor("#101622")
         window.navigationBarColor = Color.parseColor("#101622")
 
-        // Plain Chess.com browser: zero script injection and no engine bridge.
+        // Chess.com browser with board-scraping & SVG arrow overlay (no autoplay).
         browserWebView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#131A26"))
             settings.javaScriptEnabled = true
@@ -63,12 +86,20 @@ class MainActivity : AppCompatActivity() {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            addJavascriptInterface(StockfishBridge(), "NativeStockfish")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (url != null && url.contains("chess.com")) {
+                        injectEvalPulse(view)
+                    }
+                }
+            }
             loadUrl("https://www.chess.com/play")
             visibility = View.GONE
         }
 
-        // Local review/analysis WebView: sole consumer of the Stockfish bridge.
+        // Local review/analysis WebView: consumer of the JSON Engine bridge.
         reviewWebView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#131A26"))
             settings.javaScriptEnabled = true
@@ -90,6 +121,11 @@ class MainActivity : AppCompatActivity() {
             tabReview.setBackgroundColor(Color.parseColor(if (isReview) "#1c2536" else "#101622"))
             tabBrowser.setTextColor(Color.parseColor(if (!isReview) "#22d3ee" else "#94a3b8"))
             tabBrowser.setBackgroundColor(Color.parseColor(if (!isReview) "#1c2536" else "#101622"))
+
+            // Stop active overlay search when returning to Review tab to save CPU/battery.
+            if (isReview && sfStarted.get()) {
+                stopOverlaySearch()
+            }
         }
 
         tabReview.setOnClickListener { updateTabs(true) }
@@ -150,6 +186,252 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
         }
     }
+
+    // =========================================================================
+    // Chess.com Overlay Injection & Streaming Stockfish Bridge (from v2.7)
+    // =========================================================================
+
+    private fun injectEvalPulse(view: WebView?) {
+        try {
+            val jsCode = assets.open("overlay.js").bufferedReader().use { it.readText() }
+            view?.evaluateJavascript(jsCode, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to inject overlay.js", e)
+        }
+    }
+
+    private fun ensureOverlayStockfishStarted() {
+        if (sfStarted.get() && sfProcess != null) return
+        synchronized(sfWriterLock) {
+            if (sfStarted.get() && sfProcess != null) return
+            try {
+                val libPath = "${applicationInfo.nativeLibraryDir}/libstockfish19.so"
+                sfProcess = ProcessBuilder(libPath).redirectErrorStream(true).start()
+                sfWriter = BufferedWriter(OutputStreamWriter(sfProcess!!.outputStream))
+                sfReader = BufferedReader(InputStreamReader(sfProcess!!.inputStream))
+                sfStarted.set(true)
+
+                val startupThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+                sendSfUciBatchLocked(
+                    listOf(
+                        "uci",
+                        "setoption name Hash value 64",
+                        "setoption name Threads value $startupThreads",
+                        "setoption name Move Overhead value 10",
+                        "setoption name Ponder value false",
+                        "isready"
+                    )
+                )
+
+                Thread({
+                    try {
+                        while (!isDestroyedFlag) {
+                            val line = sfReader?.readLine() ?: break
+
+                            if (line == "readyok") {
+                                var cmdsToSend: List<String>? = null
+                                var reqId = 0
+                                synchronized(sfWriterLock) {
+                                    if (waitingForReady.get()) {
+                                        cmdsToSend = pendingCommands
+                                        reqId = pendingRequestId
+                                        pendingCommands = null
+                                        waitingForReady.set(false)
+                                        if (cmdsToSend != null) {
+                                            activeRequestId.set(reqId)
+                                        }
+                                    }
+                                    cmdsToSend?.let { cmds ->
+                                        sendSfUciBatchLocked(cmds)
+                                    }
+                                }
+                                continue
+                            }
+
+                            val reqId = activeRequestId.get()
+                            if (waitingForReady.get() && (line.startsWith("info") || line.startsWith("bestmove"))) {
+                                continue
+                            }
+                            if (reqId == 0 && (line.startsWith("info") || line.startsWith("bestmove"))) {
+                                continue
+                            }
+
+                            val escaped = escapeForJs(line)
+                            runOnUiThread {
+                                if (!isDestroyedFlag && ::browserWebView.isInitialized) {
+                                    browserWebView.evaluateJavascript(
+                                        "window.onNativeSfLine && window.onNativeSfLine('$escaped', $reqId);",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (!isDestroyedFlag) {
+                            Log.e(TAG, "Overlay Stockfish reader thread stopped", e)
+                        }
+                    } finally {
+                        sfStarted.set(false)
+                    }
+                }, "OverlayStockfishReader").start()
+            } catch (e: Exception) {
+                sfStarted.set(false)
+                Log.e(TAG, "Failed to start overlay Stockfish binary", e)
+            }
+        }
+    }
+
+    private fun escapeForJs(input: String): String {
+        return input
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "")
+            .replace("\n", "\\n")
+    }
+
+    private fun sendSfUci(cmd: String) {
+        synchronized(sfWriterLock) {
+            try {
+                sfWriter?.write("$cmd\n")
+                sfWriter?.flush()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to send overlay UCI command: $cmd", e)
+            }
+        }
+    }
+
+    private fun sendSfUciBatchLocked(cmds: List<String>) {
+        try {
+            val writer = sfWriter ?: return
+            for (cmd in cmds) {
+                writer.write("$cmd\n")
+            }
+            writer.flush()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send overlay UCI batch", e)
+        }
+    }
+
+    private fun stopOverlaySearch() {
+        latestRequestId.incrementAndGet()
+        synchronized(sfWriterLock) {
+            pendingCommands = null
+            activeRequestId.set(0)
+            waitingForReady.set(false)
+            try {
+                sfWriter?.write("stop\n")
+                sfWriter?.flush()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to stop overlay Stockfish", e)
+            }
+        }
+    }
+
+    private fun buildOverlaySearchCommands(
+        fen: String,
+        elo: Int,
+        depth: Int,
+        style: String,
+        isMaxElo: Boolean,
+        isPonder: Boolean
+    ): List<String> {
+        val multiPv = if (style != "best") 3 else 1
+        val maxTime = when {
+            depth <= 8 -> 120
+            depth <= 12 -> 220
+            depth <= 16 -> 360
+            depth <= 22 -> 650
+            else -> 1200
+        }
+        val goCmd = if (isPonder) "go ponder depth $depth" else "go depth $depth movetime $maxTime"
+
+        val cmds = mutableListOf<String>()
+
+        if (sfLastMultiPv != multiPv) {
+            cmds.add("setoption name MultiPV value $multiPv")
+            sfLastMultiPv = multiPv
+        }
+
+        if (isMaxElo || elo >= 3200 || style != "best") {
+            if (sfLastLimitStrength != false) {
+                cmds.add("setoption name UCI_LimitStrength value false")
+                sfLastLimitStrength = false
+            }
+            if (sfLastSkillLevel != 20) {
+                cmds.add("setoption name Skill Level value 20")
+                sfLastSkillLevel = 20
+            }
+            cmds.add("position fen $fen")
+            cmds.add(goCmd)
+        } else if (elo >= 1320) {
+            if (sfLastLimitStrength != true) {
+                cmds.add("setoption name UCI_LimitStrength value true")
+                sfLastLimitStrength = true
+            }
+            if (sfLastElo != elo) {
+                cmds.add("setoption name UCI_Elo value $elo")
+                sfLastElo = elo
+            }
+            cmds.add("position fen $fen")
+            cmds.add(goCmd)
+        } else {
+            val ratio = ((elo - 800f) / (1320f - 800f)).coerceIn(0f, 1f)
+            val skill = (ratio * 3f).roundToInt()
+            val nodes = (50 + ratio.pow(2) * 1200).roundToInt()
+            if (sfLastLimitStrength != false) {
+                cmds.add("setoption name UCI_LimitStrength value false")
+                sfLastLimitStrength = false
+            }
+            if (sfLastSkillLevel != skill) {
+                cmds.add("setoption name Skill Level value $skill")
+                sfLastSkillLevel = skill
+            }
+            cmds.add("position fen $fen")
+            cmds.add(if (isPonder) "go ponder nodes $nodes" else "go nodes $nodes")
+        }
+        return cmds
+    }
+
+    inner class StockfishBridge {
+        @JavascriptInterface
+        fun setOption(name: String, value: String) {
+            ensureOverlayStockfishStarted()
+            sendSfUci("setoption name $name value $value")
+        }
+
+        @JavascriptInterface
+        fun analyze(fen: String, elo: Int, depth: Int, style: String, isMaxElo: Boolean, isPonder: Boolean): Int {
+            if (fen.contains('\n') || fen.contains('\r')) return -1
+            ensureOverlayStockfishStarted()
+            val reqId = latestRequestId.incrementAndGet()
+            synchronized(sfWriterLock) {
+                val cmds = buildOverlaySearchCommands(fen, elo, depth, style, isMaxElo, isPonder)
+                pendingCommands = cmds
+                pendingRequestId = reqId
+                activeRequestId.set(0)
+                waitingForReady.set(true)
+                try {
+                    sfWriter?.write("stop\n")
+                    sfWriter?.write("isready\n")
+                    sfWriter?.flush()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to queue overlay Stockfish analysis", e)
+                    waitingForReady.set(false)
+                    pendingCommands = null
+                }
+            }
+            return reqId
+        }
+
+        @JavascriptInterface
+        fun stop() {
+            stopOverlaySearch()
+        }
+    }
+
+    // =========================================================================
+    // Review Tab Engine Bridge (v3.1.1)
+    // =========================================================================
 
     inner class Bridge {
         /** Searches run sequentially on a single worker thread so output never mixes. */
@@ -328,6 +610,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        isDestroyedFlag = true
         worker.shutdownNow()
         try {
             engine?.outputStream?.apply {
@@ -336,6 +619,15 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {}
         resetEngine()
+
+        if (sfStarted.get()) {
+            sendSfUci("quit")
+        }
+        try { sfProcess?.destroy() } catch (_: Exception) {}
+        sfProcess = null
+        sfWriter = null
+        sfReader = null
+
         super.onDestroy()
     }
 }
