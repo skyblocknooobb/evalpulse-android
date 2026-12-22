@@ -1,0 +1,1145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>EvalPulse Review</title>
+<style>
+  :root {
+    --bg: #131A26;
+    --bar: #101622;
+    --card: #1c2536;
+    --border: rgba(103, 232, 249, 0.14);
+    --border-strong: rgba(103, 232, 249, 0.30);
+    --cyan: #22d3ee;
+    --cyan-soft: rgba(34, 211, 238, 0.13);
+    --mint: #10b981;
+    --mint-soft: rgba(16, 185, 129, 0.14);
+    --rose: #fb7185;
+    --rose-soft: rgba(251, 113, 133, 0.14);
+    --amber: #fbbf24;
+    --text: #f1f5f9;
+    --sec: #cbd5e1;
+    --muted: #94a3b8;
+    --font: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-x: hidden;
+  }
+
+  /* Main App Header */
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand .acc { color: var(--cyan); }
+  .menu-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 1px solid var(--border-strong);
+    background: var(--card);
+    color: var(--cyan);
+    font-family: var(--font);
+    font-size: 11.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .main {
+    padding: 10px 10px 22px;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+  }
+
+  .row { display: flex; gap: 6px; align-items: center; }
+
+  .btn {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 0 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn.pri { background: var(--cyan); border-color: transparent; color: #0b111a; font-weight: 700; }
+  .btn.mint { background: var(--mint-soft); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+  .btn.rose { background: var(--rose-soft); border-color: rgba(251, 113, 133, 0.35); color: var(--rose); }
+  .btn.sm { height: 31px; font-size: 11px; padding: 0 7px; }
+
+  .board-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto 8px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #0f1623;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  }
+  #board { display: block; width: 100%; height: auto; touch-action: manipulation; }
+
+  .nav-bar {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .nav-bar .btn { height: 32px; padding: 0; font-family: var(--mono); font-size: 12px; }
+
+  .eval-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .mv-title { font-family: var(--mono); font-size: 13.5px; font-weight: 700; }
+  .ev-pill {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--cyan-soft);
+    color: var(--cyan);
+  }
+  .ev-pill.pos { background: var(--mint-soft); color: #6ee7b7; }
+  .ev-pill.neg { background: var(--rose-soft); color: var(--rose); }
+
+  .eval-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: #0f1623;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .eval-fill { height: 100%; width: 50%; background: var(--cyan); transition: width 0.2s ease, background 0.2s ease; }
+
+  .status-line { font-size: 11.5px; color: var(--sec); min-height: 1.35em; }
+  .diag-line { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+  .pv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .pv-item {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--sec);
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(15, 22, 35, 0.55);
+  }
+  .pv-ev { color: var(--cyan); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .acc-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .acc-box {
+    background: #101622;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 9px;
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .acc-lbl { color: var(--muted); font-size: 10px; }
+  .acc-val { color: var(--cyan); font-weight: 700; }
+
+  .graph-wrap {
+    width: 100%;
+    height: 54px;
+    background: #101622;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  #graph { display: block; width: 100%; height: 100%; }
+
+  .opening-tag { font-size: 11px; font-weight: 600; color: var(--mint); margin-bottom: 5px; }
+
+  #list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+    padding: 6px;
+    background: #101622;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .mv-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--card);
+    border: 1px solid transparent;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--sec);
+    cursor: pointer;
+  }
+  .mv-chip.on { background: var(--cyan-soft); border-color: var(--cyan); color: var(--text); }
+  .bdg-book { color: #38bdf8; }
+  .bdg-brill { color: #22d3ee; font-weight: 800; }
+  .bdg-great { color: #67e8f9; font-weight: 800; }
+  .bdg-best { color: #10b981; }
+  .bdg-good { color: #94a3b8; }
+  .bdg-inacc { color: #fbbf24; font-weight: 700; }
+  .bdg-mist { color: #fb923c; font-weight: 700; }
+  .bdg-blund { color: #fb7185; font-weight: 800; }
+
+  /* Collapsible Right-Hand Sidebar Drawer */
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 14, 0.58);
+    z-index: 90;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(320px, 88vw);
+    background: var(--bar);
+    border-left: 1px solid var(--border-strong);
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.22s ease;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.65);
+  }
+  .sidebar.open { transform: translateX(0); }
+
+  .sb-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sb-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .sb-close {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  .sb-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sb-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 4px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .sb-tab.act { background: var(--card); color: var(--cyan); }
+
+  .sb-body { flex: 1; overflow-y: auto; padding: 11px 12px 20px; }
+  .sb-pane { display: none; }
+  .sb-pane.act { display: block; }
+
+  .pgn-box {
+    width: 100%;
+    height: 92px;
+    resize: vertical;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    outline: none;
+    margin-bottom: 8px;
+  }
+  .pgn-box:focus { border-color: var(--border-strong); }
+
+  .field {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .lbl {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+  .lbl b { color: var(--cyan); font-family: var(--mono); }
+  select, input[type="range"] {
+    width: 100%;
+    background: transparent;
+    color: var(--text);
+    border: none;
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+  }
+  select option { background: #131A26; color: var(--text); }
+  input[type="range"] { accent-color: #22d3ee; }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .toggle-row input { accent-color: #22d3ee; width: 16px; height: 16px; }
+
+  .about-sec {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--cyan);
+    margin: 10px 0 5px;
+  }
+  .about-sec:first-child { margin-top: 0; }
+  .about-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--sec);
+  }
+  .about-list b { color: var(--text); }
+  .swatch {
+    display: inline-block;
+    width: 11px;
+    height: 3px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="brand">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+      <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="#22d3ee" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Eval<span class="acc">Pulse</span></span>
+  </div>
+  <button class="menu-btn" onclick="openSidebar('controls')">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <path d="M4 7h16M4 12h16M4 17h16"/>
+    </svg>
+    <span>Sidebar</span>
+  </button>
+</div>
+
+<div class="main">
+  <div class="board-wrap">
+    <svg id="board" viewBox="0 0 8 8"></svg>
+  </div>
+
+  <div class="nav-bar">
+    <button class="btn" onclick="go(0)" title="Start">|&lt;</button>
+    <button class="btn" onclick="go(at-1)" title="Previous">&lt;</button>
+    <button class="btn" onclick="go(at+1)" title="Next">&gt;</button>
+    <button class="btn" onclick="go(moves.length)" title="End">&gt;|</button>
+    <button class="btn" onclick="flipBoard()" title="Flip">Flip</button>
+    <button class="btn" onclick="undoPractice()" title="Undo">Undo</button>
+  </div>
+
+  <div class="row" style="margin-bottom:8px;">
+    <button class="btn rose sm" onclick="threat()">Threat Arrow</button>
+    <button class="btn mint sm" onclick="retry()">Retry Mistake</button>
+    <button class="btn sm" onclick="play()">Play From Here</button>
+  </div>
+
+  <div class="card">
+    <div class="eval-top">
+      <span class="mv-title" id="mv-title">Start position</span>
+      <span class="ev-pill" id="ev-pill">0.0</span>
+    </div>
+    <div class="eval-track"><div class="eval-fill" id="eval-fill"></div></div>
+    <div class="status-line" id="info">Tap Sidebar to paste a PGN or load the sample game.</div>
+    <div class="diag-line" id="diag"></div>
+    <div class="pv-list" id="pv-list"></div>
+  </div>
+
+  <div class="acc-bar" id="acc-bar" style="display:none;">
+    <div class="acc-box"><span class="acc-lbl">WHITE ACC</span><span class="acc-val" id="acc-w">--%</span></div>
+    <div class="acc-box"><span class="acc-lbl">BLACK ACC</span><span class="acc-val" id="acc-b">--%</span></div>
+  </div>
+
+  <div class="graph-wrap">
+    <svg id="graph" viewBox="0 0 100 24" preserveAspectRatio="none"></svg>
+  </div>
+
+  <div class="card">
+    <div class="opening-tag" id="opening">No opening detected yet</div>
+    <div id="list"></div>
+  </div>
+</div>
+
+<!-- Scrim + Collapsible Right-Hand Sidebar -->
+<div class="scrim" id="scrim" onclick="closeSidebar()"></div>
+<aside class="sidebar" id="sidebar">
+  <div class="sb-hdr">
+    <span class="sb-title">EvalPulse Sidebar</span>
+    <button class="sb-close" onclick="closeSidebar()" aria-label="Close">×</button>
+  </div>
+  <div class="sb-tabs">
+    <button class="sb-tab act" data-t="controls" onclick="setSbTab('controls')">Controls</button>
+    <button class="sb-tab" data-t="engine" onclick="setSbTab('engine')">Engine</button>
+    <button class="sb-tab" data-t="about" onclick="setSbTab('about')">About</button>
+  </div>
+  <div class="sb-body">
+    <!-- Controls Tab -->
+    <div class="sb-pane act" id="sb-controls">
+      <textarea id="pgn" class="pgn-box" placeholder="Paste any PGN or move list (finished or unfinished)..."></textarea>
+      <div class="row" style="margin-bottom:8px;">
+        <button class="btn pri" id="btn-review" onclick="loadPgn()">Review Game</button>
+        <button class="btn" onclick="loadSample()">Sample</button>
+      </div>
+      <label class="toggle-row">
+        <span>Show Evaluation Arrows</span>
+        <input type="checkbox" id="chk-arrows" checked>
+      </label>
+      <label class="toggle-row">
+        <span>Fast Batch Review (MultiPV 2)</span>
+        <input type="checkbox" id="chk-fast" checked>
+      </label>
+      <div class="status-line" style="font-size:10.5px;color:var(--muted);">
+        Fast Batch Review searches 2 candidate lines per move during full-game scanning (much quicker) while still detecting "only move" (!) and all blunder badges.
+      </div>
+    </div>
+
+    <!-- Engine Tab -->
+    <div class="sb-pane" id="sb-engine">
+      <div class="field">
+        <div class="lbl">Review Depth <b id="dv">14</b></div>
+        <input id="depth" type="range" min="6" max="22" value="14">
+      </div>
+      <div class="field">
+        <div class="lbl">Opponent Elo (3200=Max) <b id="ev">1600</b></div>
+        <input id="elo" type="range" min="800" max="3200" step="20" value="1600">
+      </div>
+      <div class="field">
+        <div class="lbl">Engine Threads</div>
+        <select id="threads">
+          <option value="1">1 Thread</option>
+          <option value="2" selected>2 Threads</option>
+          <option value="4">4 Threads</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="lbl">Hash Size (MB)</div>
+        <select id="hash">
+          <option value="16">16 MB</option>
+          <option value="32">32 MB</option>
+          <option value="64" selected>64 MB</option>
+          <option value="128">128 MB</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="lbl">Candidate Lines (MultiPV)</div>
+        <select id="lines">
+          <option value="2">2 Lines</option>
+          <option value="3" selected>3 Lines</option>
+          <option value="4">4 Lines</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="lbl">Practice Personality</div>
+        <select id="style">
+          <option value="best">Engine Best</option>
+          <option value="kasparov">Garry Kasparov</option>
+          <option value="tal">Mikhail Tal</option>
+          <option value="magnus">Magnus Positional</option>
+          <option value="fischer">Bobby Fischer</option>
+          <option value="karpov">Anatoly Karpov</option>
+          <option value="trickster">Trickster / Trap</option>
+          <option value="bullet">Speed / Bullet</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- About Tab -->
+    <div class="sb-pane" id="sb-about">
+      <div class="about-sec">EvalPulse v3.1</div>
+      <div class="status-line" style="margin-bottom:8px;">
+        Post-game PGN review &amp; practice companion powered by local ARM64 Stockfish 19. The Chess.com tab is kept clean with no live-game overlay, autoplay, or anti-detection features.
+      </div>
+
+      <div class="about-sec">Arrow Legend</div>
+      <ul class="about-list">
+        <li><span class="swatch" style="background:#22d3ee"></span><b>Cyan:</b> Stockfish #1 best move</li>
+        <li><span class="swatch" style="background:#10b981"></span><b>Emerald:</b> Alternative #2 line</li>
+        <li><span class="swatch" style="background:#fb7185"></span><b>Rose dashed:</b> Opponent threat arrow</li>
+      </ul>
+
+      <div class="about-sec">Move-Quality Badges</div>
+      <ul class="about-list">
+        <li><b>📖 Book:</b> Matches local ECO opening book</li>
+        <li><b>!! Brilliant:</b> Best move involving a piece sacrifice</li>
+        <li><b>! Great:</b> Only strong move (big gap vs #2 line)</li>
+        <li><b>⭐ Best:</b> Matches Stockfish's top choice</li>
+        <li><b>!? Interesting:</b> Creative sacrifice within safe eval</li>
+        <li><b>?! Inaccuracy:</b> Minor win-probability drop (5–10%)</li>
+        <li><b>? Mistake:</b> Clear mistake (10–20% drop)</li>
+        <li><b>?? Blunder:</b> Severe blunder (20%+ drop)</li>
+      </ul>
+
+      <div class="about-sec">Practice Personalities</div>
+      <ul class="about-list">
+        <li><b>Engine Best:</b> Pure top Stockfish line at chosen Elo.</li>
+        <li><b>Garry Kasparov:</b> Dynamic, forcing checks and initiative.</li>
+        <li><b>Mikhail Tal:</b> Aggressive forward play and tactical pressure.</li>
+        <li><b>Magnus Positional:</b> Patient maneuvering and minimal risk.</li>
+        <li><b>Bobby Fischer:</b> Direct play valuing bishops and activity.</li>
+        <li><b>Anatoly Karpov:</b> Prophylactic, controlled restriction.</li>
+        <li><b>Trickster / Trap:</b> Complicated, tricky candidate lines.</li>
+        <li><b>Speed / Bullet:</b> Fast low-depth practical replies.</li>
+      </ul>
+    </div>
+  </div>
+</aside>
+
+<script>var exports={}</script>
+<script src="chess.js"></script>
+<script>
+const Chess = exports.Chess;
+const $ = id => document.getElementById(id);
+
+const STORE = 'evalpulse_review_v31';
+let cfg = {};
+try { cfg = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem('evalpulse_review_v30') || '{}'); } catch {}
+
+function saveCfg() {
+  try {
+    localStorage.setItem(STORE, JSON.stringify({
+      depth: +$('depth').value,
+      elo: +$('elo').value,
+      threads: +$('threads').value,
+      hash: +$('hash').value,
+      lines: +$('lines').value,
+      style: $('style').value,
+      fastReview: $('chk-fast').checked,
+      showArrows: $('chk-arrows').checked,
+      flipped
+    }));
+  } catch {}
+}
+
+function openSidebar(tab) {
+  if (tab) setSbTab(tab);
+  $('sidebar').classList.add('open');
+  $('scrim').classList.add('open');
+}
+function closeSidebar() {
+  $('sidebar').classList.remove('open');
+  $('scrim').classList.remove('open');
+}
+function setSbTab(tab) {
+  document.querySelectorAll('.sb-tab').forEach(b => b.classList.toggle('act', b.dataset.t === tab));
+  document.querySelectorAll('.sb-pane').forEach(p => p.classList.toggle('act', p.id === 'sb-' + tab));
+}
+
+const BOOK = [
+  ["C70","Ruy Lopez, Morphy Defense","e4 e5 Nf3 Nc6 Bb5 a6"],
+  ["C65","Ruy Lopez, Berlin Defense","e4 e5 Nf3 Nc6 Bb5 Nf6"],
+  ["C60","Ruy Lopez","e4 e5 Nf3 Nc6 Bb5"],
+  ["C53","Italian Game, Giuoco Piano","e4 e5 Nf3 Nc6 Bc4 Bc5"],
+  ["C55","Two Knights Defense","e4 e5 Nf3 Nc6 Bc4 Nf6"],
+  ["C50","Italian Game","e4 e5 Nf3 Nc6 Bc4"],
+  ["C45","Scotch Game","e4 e5 Nf3 Nc6 d4 exd4"],
+  ["C44","Scotch Game","e4 e5 Nf3 Nc6 d4"],
+  ["C47","Four Knights Game","e4 e5 Nf3 Nc6 Nc3 Nf6"],
+  ["C42","Petrov Defense","e4 e5 Nf3 Nf6"],
+  ["C41","Philidor Defense","e4 e5 Nf3 d6"],
+  ["C30","King's Gambit","e4 e5 f4"],
+  ["C25","Vienna Game","e4 e5 Nc3"],
+  ["C23","Bishop's Opening","e4 e5 Bc4"],
+  ["C20","King's Pawn Game","e4 e5"],
+  ["B90","Sicilian Najdorf","e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6"],
+  ["B70","Sicilian Dragon","e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6"],
+  ["B80","Sicilian Scheveningen","e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6"],
+  ["B50","Sicilian Defense","e4 c5 Nf3 d6"],
+  ["B32","Sicilian Open","e4 c5 Nf3 Nc6 d4 cxd4 Nxd4"],
+  ["B40","Sicilian Kan/Taimanov","e4 c5 Nf3 e6"],
+  ["B22","Sicilian Alapin","e4 c5 c3"],
+  ["B23","Sicilian Closed","e4 c5 Nc3"],
+  ["B20","Sicilian Defense","e4 c5"],
+  ["C11","French Defense, Classical","e4 e6 d4 d5 Nc3"],
+  ["C02","French Defense, Advance","e4 e6 d4 d5 e5"],
+  ["C01","French Defense, Exchange","e4 e6 d4 d5 exd5"],
+  ["C00","French Defense","e4 e6 d4 d5"],
+  ["C00","French Defense","e4 e6"],
+  ["B15","Caro-Kann Defense","e4 c6 d4 d5 Nc3 dxe4 Nxe4"],
+  ["B12","Caro-Kann, Advance","e4 c6 d4 d5 e5"],
+  ["B13","Caro-Kann, Exchange","e4 c6 d4 d5 exd5"],
+  ["B10","Caro-Kann Defense","e4 c6"],
+  ["B01","Scandinavian Defense","e4 d5 exd5 Qxd5"],
+  ["B01","Scandinavian Defense","e4 d5"],
+  ["B07","Pirc Defense","e4 d6 d4 Nf6 Nc3 g6"],
+  ["B06","Modern Defense","e4 g6"],
+  ["B02","Alekhine's Defense","e4 Nf6"],
+  ["D20","Queen's Gambit Accepted","d4 d5 c4 dxc4"],
+  ["D30","Queen's Gambit Declined","d4 d5 c4 e6"],
+  ["D10","Slav Defense","d4 d5 c4 c6"],
+  ["D06","Queen's Gambit","d4 d5 c4"],
+  ["D02","London System","d4 d5 Nf3 Nf6 Bf4"],
+  ["D02","London System","d4 d5 Bf4"],
+  ["D00","Queen's Pawn Game","d4 d5"],
+  ["E60","King's Indian Defense","d4 Nf6 c4 g6 Nc3 Bg7"],
+  ["E60","King's Indian Defense","d4 Nf6 c4 g6"],
+  ["D80","Grünfeld Defense","d4 Nf6 c4 g6 Nc3 d5"],
+  ["E20","Nimzo-Indian Defense","d4 Nf6 c4 e6 Nc3 Bb4"],
+  ["E12","Queen's Indian Defense","d4 Nf6 c4 e6 Nf3 b6"],
+  ["A60","Benoni Defense","d4 Nf6 c4 c5"],
+  ["A80","Dutch Defense","d4 f5"],
+  ["A45","Trompowsky Attack","d4 Nf6 Bg5"],
+  ["A20","English Opening, Reversed Sicilian","c4 e5"],
+  ["A30","English Opening, Symmetrical","c4 c5"],
+  ["A10","English Opening","c4"],
+  ["A04","Réti Opening","Nf3 d5"],
+  ["A04","Réti Opening","Nf3"]
+];
+
+const SAMPLE_PGN = `[Event "Ruy Lopez Sample"]
+[White "White"]
+[Black "Black"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 12. Nbd2 cxd4 13. cxd4 Nc6 14. Nb3 a5 15. Be3 a4 16. Nbd2 Nb4 17. Bb1 Bd7`;
+
+let fens = [], moves = [], res = [], tags = [], lossWin = [];
+let at = 0, gen = 0, waiting = {}, quiz = null, from = null;
+let threatArrow = null, flipped = cfg.flipped ?? false;
+let note = '', game = null, lastDepth = 0, lastNps = 0;
+
+if (cfg.depth) $('depth').value = cfg.depth;
+if (cfg.elo) $('elo').value = cfg.elo;
+if (cfg.threads) $('threads').value = cfg.threads;
+if (cfg.hash) $('hash').value = cfg.hash;
+if (cfg.lines) $('lines').value = cfg.lines;
+if (cfg.style) $('style').value = cfg.style;
+if (typeof cfg.fastReview === 'boolean') $('chk-fast').checked = cfg.fastReview;
+if (typeof cfg.showArrows === 'boolean') $('chk-arrows').checked = cfg.showArrows;
+
+const updateLabels = () => {
+  $('dv').textContent = $('depth').value;
+  const e = +$('elo').value;
+  $('ev').textContent = e >= 3200 ? 'Max' : e;
+};
+updateLabels();
+
+['depth','elo','threads','hash','lines','style','chk-fast','chk-arrows'].forEach(id => {
+  $(id).addEventListener('input', () => { updateLabels(); saveCfg(); if (id === 'chk-arrows') draw(); });
+  $(id).addEventListener('change', () => { updateLabels(); saveCfg(); if (id === 'chk-arrows') draw(); });
+});
+
+function hasEngine() {
+  return typeof window.Engine !== 'undefined' && window.Engine && typeof window.Engine.analyze === 'function';
+}
+
+function ask(fen, depth = +$('depth').value, lines = +$('lines').value, elo = 0) {
+  if (!hasEngine()) return Promise.reject(new Error('Stockfish native bridge not available'));
+  return new Promise((ok, no) => {
+    const id = ++gen;
+    waiting[id] = { ok, no };
+    Engine.analyze(id, fen, depth, lines, elo, +$('threads').value, +$('hash').value);
+  });
+}
+
+window.onEngine = function(r) {
+  if (r.depth) lastDepth = r.depth;
+  if (r.nps) lastNps = r.nps;
+  const w = waiting[r.id];
+  if (!w) return;
+  delete waiting[r.id];
+  r.error ? w.no(r.error) : w.ok(r.lines || []);
+};
+
+function evaluate(fen, overrideLines) {
+  const c = new Chess(fen);
+  if (c.isGameOver()) return Promise.resolve([{ cp: c.isCheckmate() ? -10000 : 0, move: '' }]);
+  return ask(fen, +$('depth').value, overrideLines || +$('lines').value, 0);
+}
+
+const win = cp => 100 / (1 + Math.exp(-0.00368 * cp));
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+function badgeClass(t) {
+  return ({
+    '📖': 'bdg-book', '!!': 'bdg-brill', '!': 'bdg-great', '⭐': 'bdg-best',
+    '!?': 'bdg-good', '?!': 'bdg-inacc', '?': 'bdg-mist', '??': 'bdg-blund'
+  })[t] || '';
+}
+
+function classify(i) {
+  const m = moves[i], a = res[i], b = res[i + 1];
+  if (!a || !a.length || !b || !b.length) return '';
+  const loss = Math.max(0, win(a[0].cp) - win(-b[0].cp));
+  lossWin[i] = loss;
+  const best = a[0].move === m.from + m.to + (m.promotion || '');
+  const after = new Chess(fens[i + 1]);
+  const sac = VAL[m.piece] - (VAL[m.captured] || 0) >= 2 && after.moves({ verbose: true }).some(x => x.to === m.to);
+  const only = a[1] && win(a[0].cp) - win(a[1].cp) >= 15;
+  if (loss >= 20) return '??';
+  if (loss >= 10) return '?';
+  if (loss >= 5) return '?!';
+  if (sac && best) return '!!';
+  if (best && only) return '!';
+  if (best) return '⭐';
+  if (sac) return '!?';
+  return '';
+}
+
+function computeAccuracy(color) {
+  const vals = [];
+  for (let i = 0; i < moves.length; i++) {
+    if (moves[i].color !== color || !res[i] || !res[i + 1]) continue;
+    if (tags[i] === '📖' || tags[i] === '!!' || tags[i] === '!' || tags[i] === '⭐') vals.push(100);
+    else vals.push(Math.max(0, Math.min(100, 100 - (lossWin[i] || 0) * 2.2)));
+  }
+  return vals.length ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
+}
+
+function loadSample() {
+  $('pgn').value = SAMPLE_PGN;
+  closeSidebar();
+  loadPgn();
+}
+
+function flipBoard() { flipped = !flipped; saveCfg(); draw(); }
+
+async function loadPgn() {
+  if (loadPgn.busy) {
+    loadPgn.run++;
+    loadPgn.busy = false;
+    waiting = {};
+    $('btn-review').textContent = 'Review Game';
+    $('btn-review').classList.remove('rose');
+    $('btn-review').classList.add('pri');
+    note = 'Review stopped';
+    draw();
+    return;
+  }
+
+  const raw = $('pgn').value.trim();
+  if (!raw) { $('info').textContent = 'Paste a PGN first, or tap Sample.'; return; }
+
+  const g = new Chess();
+  try { g.loadPgn(raw); } catch (e) { $('info').textContent = 'Could not parse that PGN.'; return; }
+
+  game = null;
+  moves = g.history({ verbose: true });
+  if (!moves.length) { $('info').textContent = 'No moves found in that PGN.'; return; }
+
+  const h = g.header();
+  const run = ++loadPgn.run;
+  waiting = {};
+  quiz = null;
+  from = null;
+  threatArrow = null;
+  fens = [moves[0].before, ...moves.map(m => m.after)];
+  res = [];
+  tags = [];
+  lossWin = [];
+
+  let openingName = '', bestLen = 0;
+  moves.forEach((m, i) => {
+    const line = moves.slice(0, i + 1).map(x => x.san).join(' ');
+    let hit = false;
+    for (const [eco, n, s] of BOOK) {
+      if ((s + ' ').startsWith(line + ' ')) hit = true;
+      if (line === s && s.length >= bestLen) { bestLen = s.length; openingName = eco + ' · ' + n; }
+    }
+    if (hit && !h.FEN) tags[i] = '📖';
+  });
+  $('opening').textContent = openingName || 'Opening not in local list';
+
+  closeSidebar();
+  $('btn-review').textContent = 'Stop';
+  $('btn-review').classList.remove('pri');
+  $('btn-review').classList.add('rose');
+  go(0);
+
+  // Fast Batch Review uses MultiPV 2 (~30-45% faster than MultiPV 3/4) while keeping (!) detection
+  const batchLines = $('chk-fast').checked ? Math.min(2, +$('lines').value) : +$('lines').value;
+
+  loadPgn.busy = true;
+  try {
+    for (let i = 0; i < fens.length; i++) {
+      const r = await evaluate(fens[i], batchLines);
+      if (run !== loadPgn.run) return;
+      res[i] = r;
+      if (i && !tags[i - 1]) tags[i - 1] = classify(i - 1);
+      note = `Analyzing ${i + 1}/${fens.length}`;
+      // Batch UI updates cleanly without hammering SVG layout
+      drawSummaryOnly();
+      if (i === at || i === at + 1) draw();
+    }
+    note = 'Review complete';
+  } catch (e) {
+    note = 'Engine error: ' + (e.message || e);
+  } finally {
+    if (run === loadPgn.run) {
+      loadPgn.busy = false;
+      $('btn-review').textContent = 'Review Game';
+      $('btn-review').classList.remove('rose');
+      $('btn-review').classList.add('pri');
+      draw();
+    }
+  }
+}
+loadPgn.run = 0;
+loadPgn.busy = false;
+
+function go(i) {
+  if (!fens.length) return;
+  at = Math.max(0, Math.min(moves.length, i));
+  game = null; quiz = null; from = null; threatArrow = null;
+  draw();
+}
+
+function play() {
+  if (!fens.length) { openSidebar('controls'); $('info').textContent = 'Load a PGN first to practice from a position.'; return; }
+  if (loadPgn.busy) { $('info').textContent = 'Wait for review to finish or stop it in Sidebar.'; return; }
+  game = new Chess(fens[at]);
+  game.you = game.turn();
+  quiz = null; from = null; threatArrow = null;
+  draw();
+}
+
+function undoPractice() {
+  if (!game) { go(at - 1); return; }
+  game.undo();
+  if (game.turn() !== game.you) game.undo();
+  from = null;
+  draw();
+}
+
+function pick(lines, c, style) {
+  if (!lines || !lines.length) return null;
+  const near = lines.filter(l => l.move && lines[0].cp - l.cp <= 65).map(l => {
+    const tmp = new Chess(c.fen());
+    const m = tmp.move({ from: l.move.slice(0, 2), to: l.move.slice(2, 4), promotion: l.move[4] || 'q' });
+    if (!m) return { l, score: -999 };
+    const check = /[+#]/.test(m.san) ? 1 : 0;
+    const take = m.captured ? 1 : 0;
+    const forward = (m.color === 'w' ? 1 : -1) * (+m.to[1] - +m.from[1]);
+    const score = ({
+      kasparov: check * 3 + forward + take,
+      tal: check * 4 + forward * 2,
+      magnus: -take * 1.5 - check,
+      fischer: take + (m.piece === 'b' ? 2 : 0) + check,
+      karpov: -forward - take - check,
+      trickster: check * 2 + Math.random() * 3,
+      bullet: check + take + forward
+    })[style] || 0;
+    return { l, score: score - (lines[0].cp - l.cp) / 30 };
+  });
+  near.sort((a, b) => b.score - a.score);
+  return near[0]?.l.move || lines[0].move;
+}
+
+async function reply() {
+  const c = game;
+  const style = $('style').value;
+  const elo = +$('elo').value;
+  const limit = elo >= 3200 ? 0 : elo;
+  const styled = !['best', 'bullet'].includes(style);
+  const depth = style === 'bullet' ? 6 : styled ? Math.max(6, Math.round(6 + (elo - 800) / 220)) : Math.max(8, Math.min(16, +$('depth').value));
+  try {
+    const r = await ask(c.fen(), depth, styled ? 3 : 1, styled ? 0 : limit);
+    if (game !== c || !r.length) return;
+    const u = pick(r, c, style);
+    if (u) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
+    draw();
+  } catch (e) { $('info').textContent = 'Engine error: ' + (e.message || e); }
+}
+
+async function threat() {
+  if (game || loadPgn.busy || !fens.length || quiz !== null) return;
+  const i = at;
+  const parts = fens[i].split(' ');
+  const c = new Chess(fens[i]);
+  if (c.inCheck() || c.isGameOver()) { $('info').textContent = 'No threat arrow while in check or game over.'; return; }
+  parts[1] = parts[1] === 'w' ? 'b' : 'w';
+  parts[3] = '-';
+  try {
+    const r = await ask(parts.join(' '), Math.min(12, +$('depth').value), 1, 0);
+    if (at === i && r.length && r[0].move) { threatArrow = r[0].move; draw(); }
+  } catch (e) { $('info').textContent = 'Could not compute threat: ' + (e.message || e); }
+}
+
+function retry() {
+  game = null;
+  const bad = tags.map((t, i) => (t === '?' || t === '??') ? i : -1).filter(i => i >= 0);
+  if (!bad.length) { $('info').textContent = 'No mistakes or blunders found yet.'; return; }
+  at = bad.find(i => i > at) ?? bad[0];
+  quiz = at; from = null; threatArrow = null;
+  draw();
+}
+
+function tap(q) {
+  if (game) {
+    if (game.turn() !== game.you) return;
+    const p = game.get(q);
+    if (p && p.color === game.turn()) { from = q; return draw(); }
+    if (!from) return;
+    try { game.move({ from, to: q, promotion: 'q' }); } catch (e) { return; }
+    from = null; draw();
+    if (!game.isGameOver()) reply();
+    return;
+  }
+  if (quiz === null) return;
+  const c = new Chess(fens[quiz]);
+  const p = c.get(q);
+  if (p && p.color === c.turn()) { from = q; return draw(); }
+  if (!from) return;
+  if (!c.moves({ square: from, verbose: true }).some(m => m.to === q)) return;
+  const best = res[quiz]?.[0]?.move || '';
+  const ok = best.startsWith(from + q);
+  quiz = null; from = null; threatArrow = null;
+  draw();
+  $('info').textContent = ok
+    ? `Correct! ${best.slice(0,2)} → ${best.slice(2,4)} is the engine's best move.`
+    : `Not quite — engine prefers ${best.slice(0,2)} → ${best.slice(2,4)}. Tap Retry Mistake for another.`;
+}
+
+function sqCoords(sq) {
+  let x = sq.charCodeAt(0) - 97;
+  let y = 8 - parseInt(sq[1], 10);
+  if (flipped) { x = 7 - x; y = 7 - y; }
+  return [x, y];
+}
+
+function arrowSvg(uci, color, markerId, width, dash) {
+  if (!uci || uci.length < 4) return '';
+  const [x1, y1] = sqCoords(uci.slice(0, 2));
+  const [x2, y2] = sqCoords(uci.slice(2, 4));
+  const sx = x1 + 0.5, sy = y1 + 0.5, ex = x2 + 0.5, ey = y2 + 0.5;
+  const len = Math.hypot(ex - sx, ey - sy);
+  if (len < 0.05) return '';
+  const ux = (ex - sx) / len, uy = (ey - sy) / len;
+  return `<line x1="${sx + ux * 0.16}" y1="${sy + uy * 0.16}" x2="${ex - ux * 0.24}" y2="${ey - uy * 0.24}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" ${dash ? 'stroke-dasharray="0.22 0.16"' : ''} opacity="0.92" marker-end="url(#${markerId})" pointer-events="none"/>`;
+}
+
+function whiteCpAt(i) {
+  if (!res[i] || !res[i].length) return null;
+  return (fens[i].split(' ')[1] === 'w' ? 1 : -1) * res[i][0].cp;
+}
+
+function fmtEv(wcp) {
+  if (wcp === null) return '0.0';
+  if (Math.abs(wcp) > 9000) return (wcp > 0 ? '+M' : '-M') + (10000 - Math.abs(wcp));
+  return (wcp > 0 ? '+' : '') + (wcp / 100).toFixed(1);
+}
+
+function drawSummaryOnly() {
+  const wAcc = computeAccuracy('w');
+  const bAcc = computeAccuracy('b');
+  if (wAcc !== null || bAcc !== null) {
+    $('acc-bar').style.display = 'grid';
+    $('acc-w').textContent = (wAcc ?? '--') + '%';
+    $('acc-b').textContent = (bAcc ?? '--') + '%';
+  }
+  const n = Math.max(1, moves.length);
+  const pts = res.map((_, i) => `${(i * 100 / n).toFixed(1)},${(24 - win(whiteCpAt(i) || 0) * 0.24).toFixed(1)}`).join(' ');
+  $('graph').innerHTML =
+    `<line x1="0" y1="12" x2="100" y2="12" stroke="rgba(148,163,184,0.25)" stroke-width="0.35"/>` +
+    (pts ? `<polyline fill="none" stroke="#10b981" stroke-width="0.7" points="${pts}"/>` : '') +
+    `<line x1="${(at * 100 / n).toFixed(1)}" x2="${(at * 100 / n).toFixed(1)}" y2="24" stroke="#22d3ee" stroke-width="0.5"/>`;
+
+  $('info').textContent = note;
+  $('diag').textContent = lastDepth ? `Stockfish 19 · d${lastDepth} · ${Math.round(lastNps / 1000)}k nps` : '';
+  $('list').innerHTML = moves.map((m, i) => {
+    const t = tags[i] || '';
+    const cls = badgeClass(t);
+    return `<span class="mv-chip ${i + 1 === at ? 'on' : ''}" onclick="go(${i + 1})">${i % 2 ? '' : (i / 2 + 1) + '.'}${m.san}${t ? ` <b class="${cls}">${t}</b>` : ''}</span>`;
+  }).join('');
+}
+
+function draw() {
+  const fen = game ? game.fen() : (fens[quiz ?? at] || new Chess().fen());
+  const c = new Chess(fen);
+  const icon = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟' };
+  const lastMv = (!game && quiz === null && at > 0) ? moves[at - 1] : null;
+  const hiFrom = lastMv?.from || null, hiTo = lastMv?.to || null;
+
+  let s = `<defs>
+    <marker id="mk-c" markerWidth="3.2" markerHeight="3.2" refX="1.8" refY="1.6" orient="auto"><polygon points="0 0,3.2 1.6,0 3.2" fill="#22d3ee"/></marker>
+    <marker id="mk-m" markerWidth="3.2" markerHeight="3.2" refX="1.8" refY="1.6" orient="auto"><polygon points="0 0,3.2 1.6,0 3.2" fill="#10b981"/></marker>
+    <marker id="mk-r" markerWidth="3.2" markerHeight="3.2" refX="1.8" refY="1.6" orient="auto"><polygon points="0 0,3.2 1.6,0 3.2" fill="#fb7185"/></marker>
+  </defs>`;
+
+  for (let vy = 0; vy < 8; vy++) {
+    for (let vx = 0; vx < 8; vx++) {
+      const f = flipped ? 7 - vx : vx;
+      const r = flipped ? vy + 1 : 8 - vy;
+      const q = 'abcdefgh'[f] + r;
+      const p = c.get(q);
+      const isLight = (f + (8 - r)) % 2 === 0;
+      let fill = isLight ? '#2b3a52' : '#182233';
+      if (q === from) fill = '#10b981';
+      else if (q === hiFrom || q === hiTo) fill = isLight ? '#27596e' : '#1e4254';
+
+      s += `<g onclick="tap('${q}')"><rect x="${vx}" y="${vy}" width="1" height="1" fill="${fill}"/>`;
+      if (vx === 0) s += `<text x="${vx + 0.08}" y="${vy + 0.24}" font-size="0.19" fill="rgba(148,163,184,0.65)" pointer-events="none">${r}</text>`;
+      if (vy === 7) s += `<text x="${vx + 0.84}" y="${vy + 0.93}" font-size="0.19" fill="rgba(148,163,184,0.65)" pointer-events="none">${'abcdefgh'[f]}</text>`;
+      if (p) {
+        const pFill = p.color === 'w' ? '#f8fafc' : '#0b111a';
+        const pStroke = p.color === 'w' ? '#0b111a' : '#cbd5e1';
+        s += `<text x="${vx + 0.5}" y="${vy + 0.77}" font-size="0.78" text-anchor="middle" fill="${pFill}" stroke="${pStroke}" stroke-width="0.025" pointer-events="none">${icon[p.type]}</text>`;
+      }
+      s += `</g>`;
+    }
+  }
+
+  if ($('chk-arrows').checked && !game && quiz === null) {
+    const lines = res[at] || [];
+    if (lines[1]?.move && lines[1].move !== lines[0]?.move) s += arrowSvg(lines[1].move, '#10b981', 'mk-m', '0.10', false);
+    if (threatArrow) s += arrowSvg(threatArrow, '#fb7185', 'mk-r', '0.11', true);
+    if (lines[0]?.move) s += arrowSvg(lines[0].move, '#22d3ee', 'mk-c', '0.14', false);
+  }
+  $('board').innerHTML = s;
+
+  const wcp = whiteCpAt(at);
+  const evEl = $('ev-pill');
+  evEl.textContent = fmtEv(wcp);
+  evEl.classList.remove('pos', 'neg');
+  let barPct = 50, barCol = '#22d3ee';
+  if (wcp !== null) {
+    barPct = Math.max(3, Math.min(97, win(wcp)));
+    if (wcp > 80) { evEl.classList.add('pos'); barCol = '#10b981'; }
+    else if (wcp < -80) { evEl.classList.add('neg'); barCol = '#fb7185'; }
+  }
+  $('eval-fill').style.width = barPct.toFixed(1) + '%';
+  $('eval-fill').style.background = barCol;
+
+  if (game) {
+    $('mv-title').textContent = game.isGameOver() ? 'Practice Over' : `Practice · ${game.turn() === game.you ? 'Your move' : 'Thinking'}`;
+    $('info').textContent = game.isGameOver() ? 'Game over! Tap Undo or < to return to review.' : 'Tap a piece, then its destination square.';
+    $('pv-list').innerHTML = '';
+  } else if (quiz !== null) {
+    $('mv-title').textContent = 'Retry Mistake';
+    $('info').textContent = 'Find a stronger move than what was played. Tap a piece, then destination.';
+    $('pv-list').innerHTML = '';
+  } else {
+    $('mv-title').textContent = at ? `${Math.ceil(at / 2)}${moves[at - 1].color === 'w' ? '.' : '...'} ${moves[at - 1].san} ${tags[at - 1] || ''}` : 'Start position';
+    $('info').textContent = note || (fens.length ? 'Use < / > or tap the graph to step through moves.' : 'Tap Sidebar to paste a PGN or load the sample game.');
+    const lines = res[at] || [];
+    const mult = fens[at]?.split(' ')[1] === 'w' ? 1 : -1;
+    $('pv-list').innerHTML = lines.filter(l => l.move).slice(0, 3).map((l, idx) =>
+      `<div class="pv-item"><span>#${idx + 1}  ${l.move.slice(0,2)} → ${l.move.slice(2,4)}</span><span class="pv-ev">${fmtEv(mult * l.cp)}</span></div>`
+    ).join('');
+  }
+
+  drawSummaryOnly();
+}
+
+$('graph').onclick = e => {
+  if (!moves.length) return;
+  const b = $('graph').getBoundingClientRect();
+  go(Math.round((e.clientX - b.left) / b.width * moves.length));
+};
+
+draw();
+</script>
+</body>
+</html>
