@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV35Injected) return;
+  if (window.__epV351Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV35Injected = true;
+  window.__epV351Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -42,6 +42,7 @@
 
   // Runtime session state
   let running = false;
+  let searching = false;
   let playerColor = 'w';
   let currentSide = 'w';
   let prevGrid = null;
@@ -57,6 +58,7 @@
   let lastDepth = 0;
   let lastNps = 0;
 
+  let cachedBoard = null;
   let boardObserver = null;
   let resizeObserver = null;
   let observedBoard = null;
@@ -66,6 +68,7 @@
   let autoStartTimer = null;
   let toastTimer = null;
   let themeMq = null;
+  let lastArrowRenderKey = '';
 
   function saveSettings() {
     try {
@@ -81,6 +84,8 @@
         activeTab: settings.activeTab,
         showThreat: settings.showThreat,
         showEngineLine: settings.showEngineLine,
+        showPillReadout: settings.showPillReadout,
+        pillTopPct: settings.pillTopPct,
         autoStart: settings.autoStart
       }));
     } catch {}
@@ -102,6 +107,7 @@
   }
 
   function nativeAnalyze(fen) {
+    setSearchingState(true);
     try {
       if (hasNativeBridge() && window.NativeStockfish.analyze) {
         const ret = window.NativeStockfish.analyze(
@@ -126,6 +132,7 @@
   }
 
   function nativeStop() {
+    setSearchingState(false);
     currentRequestId++;
     try {
       if (hasNativeBridge() && window.NativeStockfish.stop) {
@@ -135,7 +142,7 @@
   }
 
   // =========================================================================
-  // Board Adapters (Chess.com, Lichess, TakeTakeTake)
+  // Board Adapters (Chess.com, Lichess, TakeTakeTake with cached lookup)
   // =========================================================================
   function parseTranslatePx(transformStr) {
     if (!transformStr || transformStr === 'none') return null;
@@ -220,6 +227,11 @@
         const ch = map[m[2].toLowerCase()];
         return m[1].toLowerCase() === 'white' ? ch.toUpperCase() : ch;
       }
+    }
+    const tid = (el.getAttribute && el.getAttribute('data-testid')) || '';
+    if (tid) {
+      const m = tid.match(/(?:^|[-_])([wb])([prnbqk])(?:$|[-_])/i);
+      if (m) return m[1].toLowerCase() === 'b' ? m[2].toLowerCase() : m[2].toUpperCase();
     }
     return null;
   }
@@ -358,15 +370,55 @@
     }
   };
 
-  // --- TakeTakeTake / Generic Multi-Strategy Adapter ---
+  // --- TakeTakeTake / Generic Multi-Strategy Adapter (cached for speed) ---
+  const BOARD_SELECTORS = [
+    'wc-chess-board',
+    'cg-board',
+    '[data-board]',
+    '[data-testid*="board" i]',
+    '[class*="chessboard" i]',
+    '[class*="chess-board" i]'
+  ];
+
+  function queryBoardInRoot(searchRoot) {
+    for (const sel of BOARD_SELECTORS) {
+      const el = searchRoot.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  }
+
   const TakeTakeTakeAdapter = {
     name: 'TakeTakeTake',
     getBoard() {
-      return document.querySelector('wc-chess-board') ||
-             document.querySelector('cg-board') ||
-             document.querySelector('[data-board]') ||
-             document.querySelector('[class*="chessboard"]') ||
-             document.querySelector('[class*="chess-board"]');
+      // Fast path: reuse cached element while it remains attached to DOM
+      if (cachedBoard && cachedBoard.isConnected) return cachedBoard;
+      cachedBoard = null;
+
+      let found = queryBoardInRoot(document);
+      if (!found) {
+        // Check open shadow roots once when searching for a board
+        const hosts = document.querySelectorAll('*');
+        for (const h of hosts) {
+          if (h.shadowRoot) {
+            found = queryBoardInRoot(h.shadowRoot);
+            if (found) break;
+          }
+        }
+      }
+      if (!found) {
+        // Check same-origin iframes once when searching for a board
+        for (const frame of document.querySelectorAll('iframe')) {
+          try {
+            if (frame.contentDocument) {
+              found = queryBoardInRoot(frame.contentDocument);
+              if (found) break;
+            }
+          } catch {}
+        }
+      }
+      if (found) cachedBoard = found;
+      return found;
     },
     isFlipped(board) {
       if (!board) return false;
@@ -380,13 +432,14 @@
     },
     getGrid(board) {
       if (!board) return null;
-      if (board.tagName.toLowerCase() === 'wc-chess-board') return ChessComAdapter.getGrid(board);
-      if (board.tagName.toLowerCase() === 'cg-board') return LichessAdapter.getGrid(board);
+      const tag = board.tagName.toLowerCase();
+      if (tag === 'wc-chess-board') return ChessComAdapter.getGrid(board);
+      if (tag === 'cg-board') return LichessAdapter.getGrid(board);
 
       const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
       const rect = board.getBoundingClientRect();
       const flipped = this.isFlipped(board);
-      const candidates = board.querySelectorAll('[data-piece], .piece, piece, img[alt]');
+      const candidates = board.querySelectorAll('[data-piece], [data-testid*="piece" i], .piece, piece, img[alt]');
 
       for (const el of candidates) {
         const ch = pieceLetterFromClassOrData(el);
@@ -419,8 +472,9 @@
       return validateGrid(grid);
     },
     detectTurnFromHighlights(board, grid) {
-      if (board.tagName.toLowerCase() === 'wc-chess-board') return ChessComAdapter.detectTurnFromHighlights(board, grid);
-      if (board.tagName.toLowerCase() === 'cg-board') return LichessAdapter.detectTurnFromHighlights(board, grid);
+      const tag = board.tagName.toLowerCase();
+      if (tag === 'wc-chess-board') return ChessComAdapter.detectTurnFromHighlights(board, grid);
+      if (tag === 'cg-board') return LichessAdapter.detectTurnFromHighlights(board, grid);
       return null;
     },
     detectActiveClockSide(pColor) {
@@ -434,11 +488,79 @@
       ? LichessAdapter
       : TakeTakeTakeAdapter;
 
+  // On-demand DOM Diagnostic helper (zero runtime cost during gameplay!)
+  function runDomDiagnostic() {
+    const report = {
+      site: SITE,
+      url: window.location.pathname,
+      adapterMatch: null,
+      counts: {
+        wcChessBoard: document.querySelectorAll('wc-chess-board').length,
+        cgBoard: document.querySelectorAll('cg-board').length,
+        canvas: document.querySelectorAll('canvas').length,
+        iframe: document.querySelectorAll('iframe').length,
+        dataBoard: document.querySelectorAll('[data-board]').length,
+        dataSquare: document.querySelectorAll('[data-square]').length,
+        dataPiece: document.querySelectorAll('[data-piece]').length,
+        svg: document.querySelectorAll('svg').length,
+        openShadowHosts: 0
+      },
+      boardCandidates: [],
+      pieceSample: []
+    };
+
+    const match = ADAPTER.getBoard();
+    if (match) {
+      report.adapterMatch = {
+        tag: match.tagName.toLowerCase(),
+        cls: (typeof match.className === 'string' ? match.className : '').slice(0, 120),
+        dataAttrs: [...match.attributes].filter(a => a.name.startsWith('data-')).map(a => `${a.name}=${a.value.slice(0, 30)}`)
+      };
+    }
+
+    document.querySelectorAll('*').forEach(el => {
+      if (el.shadowRoot) report.counts.openShadowHosts++;
+    });
+
+    const seen = new Set();
+    const sel = '[class*="board" i], [data-testid*="board" i], [data-board], canvas';
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.id && el.id.startsWith('ep-')) continue;
+      if (el.closest && el.closest('#ep-v35-root')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 120 || r.height < 120) continue;
+      const sig = `${el.tagName}|${typeof el.className === 'string' ? el.className.slice(0, 80) : ''}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      report.boardCandidates.push({
+        tag: el.tagName.toLowerCase(),
+        size: `${Math.round(r.width)}x${Math.round(r.height)}`,
+        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 100),
+        testid: el.getAttribute('data-testid') || undefined
+      });
+      if (report.boardCandidates.length >= 6) break;
+    }
+
+    for (const el of document.querySelectorAll('[data-piece], [data-testid*="piece" i], .piece, piece')) {
+      if (el.closest && el.closest('#ep-v35-root')) continue;
+      report.pieceSample.push({
+        tag: el.tagName.toLowerCase(),
+        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 80),
+        dataPiece: el.getAttribute('data-piece') || undefined,
+        dataSquare: el.getAttribute('data-square') || undefined,
+        testid: el.getAttribute('data-testid') || undefined
+      });
+      if (report.pieceSample.length >= 4) break;
+    }
+
+    return JSON.stringify(report, null, 2);
+  }
+
   // =========================================================================
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v35-style';
+  css.id = 'ep-v351-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -493,7 +615,7 @@
       --ep-shadow: -10px 0 28px rgba(15, 23, 42, 0.18);
     }
 
-    /* Non-obstructive docked edge toggle button */
+    /* Draggable right-edge docked EP pill */
     .ep-edge-btn {
       position: fixed;
       right: 0;
@@ -503,7 +625,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 10px 8px 10px 10px;
+      padding: 10px 9px 10px 10px;
       border: 1px solid var(--ep-border-strong);
       border-right: none;
       border-radius: 12px 0 0 12px;
@@ -512,13 +634,30 @@
       font-family: var(--ep-font);
       font-size: 11px;
       font-weight: 700;
-      cursor: pointer;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
       box-shadow: -4px 4px 18px rgba(0, 0, 0, 0.35);
-      transition: transform 0.18s ease, background 0.18s ease, opacity 0.18s ease;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, opacity 0.2s ease, top 0.18s ease;
+    }
+    .ep-edge-btn.dragging {
+      cursor: grabbing;
+      transition: background 0.18s ease, opacity 0.18s ease;
+      transform: translateY(-50%) scale(1.04);
     }
     .ep-edge-btn:hover { background: var(--ep-card); }
-    .ep-edge-btn:active { transform: translateY(-50%) scale(0.96); }
     .ep-edge-btn.hidden { opacity: 0; pointer-events: none; transform: translate(100%, -50%); }
+
+    .ep-edge-readout {
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ep-cyan);
+      white-space: nowrap;
+      display: none;
+    }
+    .ep-edge-readout.vis { display: inline; }
 
     .ep-dot {
       width: 8px;
@@ -544,7 +683,7 @@
       50% { opacity: 0.45; transform: scale(0.82); }
     }
 
-    /* Scrim + Right-Hand Sidebar Drawer (v3.3 layout) */
+    /* Scrim + Right-Hand Sidebar Drawer */
     .ep-scrim {
       position: fixed;
       inset: 0;
@@ -561,7 +700,7 @@
       top: 0;
       right: 0;
       bottom: 0;
-      width: min(332px, 88vw);
+      width: min(334px, 88vw);
       background: var(--ep-bar);
       border-left: 1px solid var(--ep-border-strong);
       z-index: 999992;
@@ -615,19 +754,24 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
     }
     .ep-icon-btn:hover { background: var(--ep-card); color: var(--ep-text); }
+    .ep-icon-btn:active { transform: scale(0.92); }
 
+    /* Tabs with sliding indicator underline */
     .ep-sb-tabs {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 3px;
-      padding: 7px 10px;
+      padding: 7px 10px 9px;
       border-bottom: 1px solid var(--ep-border);
       flex-shrink: 0;
     }
     .ep-sb-tab {
+      position: relative;
+      z-index: 1;
       border: none;
       background: transparent;
       color: var(--ep-muted);
@@ -637,10 +781,21 @@
       padding: 6px 4px;
       border-radius: 7px;
       cursor: pointer;
-      transition: background 0.16s ease, color 0.16s ease;
+      transition: color 0.18s ease;
     }
-    .ep-sb-tab:hover { color: var(--ep-text); background: var(--ep-card); }
-    .ep-sb-tab.act { background: var(--ep-card); color: var(--ep-cyan); }
+    .ep-sb-tab:hover { color: var(--ep-text); }
+    .ep-sb-tab.act { color: var(--ep-cyan); }
+    .ep-tab-indicator {
+      position: absolute;
+      bottom: 2px;
+      left: 10px;
+      width: calc((100% - 20px) / 4);
+      height: 2.5px;
+      border-radius: 2px;
+      background: var(--ep-cyan);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
 
     .ep-sb-body {
       flex: 1;
@@ -650,11 +805,42 @@
     .ep-sb-pane { display: none; }
     .ep-sb-pane.act {
       display: block;
-      animation: epFadeIn 0.18s ease;
+      animation: epFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
     @keyframes epFadeIn {
-      from { opacity: 0; transform: translateY(3px); }
+      from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Live Board Status Pill */
+    .ep-board-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      background: var(--ep-card);
+      border: 1px solid var(--ep-border);
+      color: var(--ep-muted);
+      transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+    .ep-board-status.ok {
+      background: var(--ep-mint-soft);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--ep-mint);
+    }
+    .ep-board-status.warn {
+      background: var(--ep-amber-soft);
+      border-color: rgba(251, 191, 36, 0.35);
+      color: var(--ep-amber);
+    }
+    .ep-board-status.miss {
+      background: var(--ep-rose-soft);
+      border-color: rgba(251, 113, 133, 0.30);
+      color: var(--ep-rose);
     }
 
     .ep-toast {
@@ -668,12 +854,12 @@
       font-size: 11px;
       font-weight: 600;
     }
-    .ep-toast.vis { display: block; }
+    .ep-toast.vis { display: block; animation: epFadeIn 0.16s ease; }
 
     .ep-action-row {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       margin-bottom: 10px;
     }
     .ep-cta {
@@ -694,12 +880,31 @@
       transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
     }
     .ep-root.ep-theme-light .ep-cta { color: #ffffff; }
-    .ep-cta:active { transform: scale(0.97); }
+    .ep-cta:active { transform: scale(0.96); }
     .ep-cta.stop {
       background: var(--ep-rose-soft);
       color: var(--ep-rose);
       border: 1px solid rgba(251, 113, 133, 0.35);
     }
+
+    .ep-reload-btn {
+      height: 36px;
+      width: 36px;
+      flex-shrink: 0;
+      border-radius: 9px;
+      border: 1px solid var(--ep-border);
+      background: var(--ep-card);
+      color: var(--ep-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+    }
+    .ep-reload-btn:hover { background: var(--ep-card-hover); border-color: var(--ep-border-strong); }
+    .ep-reload-btn:active { transform: scale(0.92); }
+    .ep-reload-btn.spin svg { animation: epSpin 0.45s ease; }
+    @keyframes epSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
     .ep-turn-badge {
       display: inline-flex;
@@ -766,6 +971,7 @@
     .ep-ev.neg { background: var(--ep-rose-soft); color: var(--ep-rose); }
 
     .ep-eval-track {
+      position: relative;
       width: 100%;
       height: 5px;
       border-radius: 3px;
@@ -774,14 +980,25 @@
       margin-bottom: 7px;
     }
     .ep-root.ep-theme-light .ep-eval-track { background: rgba(15, 23, 42, 0.12); }
+    .ep-eval-track.searching::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+      transform: translateX(-100%);
+      animation: epShimmer 1.25s ease-in-out infinite;
+    }
+    @keyframes epShimmer {
+      100% { transform: translateX(100%); }
+    }
     .ep-eval-fill {
       height: 100%;
       width: 50%;
       background: var(--ep-cyan);
-      transition: width 0.22s ease, background 0.22s ease;
+      transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
     }
 
-    .ep-rs { font-size: 11.5px; color: var(--ep-sec); margin-bottom: 4px; }
+    .ep-rs { font-size: 11.5px; color: var(--ep-sec); margin-bottom: 4px; line-height: 1.38; }
     .ep-meta-row {
       display: flex;
       align-items: center;
@@ -873,7 +1090,9 @@
       font-size: 11.5px;
       color: var(--ep-text);
       cursor: pointer;
+      transition: background 0.15s ease;
     }
+    .ep-toggle-row:active { transform: scale(0.99); }
     .ep-toggle-row input {
       accent-color: #22d3ee;
       width: 16px;
@@ -896,10 +1115,10 @@
       padding: 8px 10px;
       color: var(--ep-text);
       cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
     }
     .ep-style-card:hover { background: var(--ep-card-hover); }
-    .ep-style-card:active { transform: scale(0.985); }
+    .ep-style-card:active { transform: scale(0.98); }
     .ep-style-card.act {
       border-color: var(--ep-cyan);
       background: var(--ep-cyan-soft);
@@ -927,13 +1146,14 @@
     .ep-root.ep-theme-light .ep-style-card.act .ep-style-tag { color: #ffffff; }
     .ep-style-desc { font-size: 10.5px; color: var(--ep-sec); line-height: 1.3; }
 
+    /* About & Diagnostics */
     .ep-about-sec {
       font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--ep-cyan);
-      margin: 10px 0 5px;
+      margin: 12px 0 5px;
     }
     .ep-about-sec:first-child { margin-top: 0; }
     .ep-about-list {
@@ -945,6 +1165,7 @@
       gap: 5px;
       font-size: 11px;
       color: var(--ep-sec);
+      line-height: 1.35;
     }
     .ep-swatch {
       display: inline-block;
@@ -954,6 +1175,42 @@
       vertical-align: middle;
       margin-right: 6px;
     }
+    .ep-sec-btn {
+      width: 100%;
+      height: 34px;
+      border: 1px solid var(--ep-border-strong);
+      border-radius: 8px;
+      background: var(--ep-card);
+      color: var(--ep-cyan);
+      font-family: var(--ep-font);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+      margin-top: 4px;
+    }
+    .ep-sec-btn:hover { background: var(--ep-card-hover); }
+    .ep-sec-btn:active { transform: scale(0.98); }
+    .ep-diag-pre {
+      display: none;
+      margin-top: 7px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--ep-bg);
+      border: 1px solid var(--ep-border);
+      color: var(--ep-sec);
+      font-family: var(--ep-mono);
+      font-size: 9.5px;
+      line-height: 1.35;
+      max-height: 160px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .ep-diag-pre.vis { display: block; }
+
     .ep-sb-ftr {
       padding: 8px 12px;
       border-top: 1px solid var(--ep-border);
@@ -971,14 +1228,21 @@
       height: 100%;
       pointer-events: none !important;
       z-index: 103;
+      animation: epArrowIn 0.18s ease;
+    }
+    @keyframes epArrowIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .ep-sidebar, .ep-scrim, .ep-edge-btn, .ep-eval-fill, .ep-sb-pane.act {
+      .ep-sidebar, .ep-scrim, .ep-edge-btn, .ep-eval-fill, .ep-tab-indicator, .ep-sb-pane.act, #ep-arrow-svg {
         transition: none !important;
         animation: none !important;
       }
-      .ep-dot.pulse { animation: none !important; }
+      .ep-dot.pulse, .ep-eval-track.searching::after, .ep-reload-btn.spin svg {
+        animation: none !important;
+      }
     }
   `;
   document.head.appendChild(css);
@@ -988,6 +1252,7 @@
   // =========================================================================
   const ICON_PLAY = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
   const ICON_STOP = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
+  const ICON_RELOAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
 
   const root = document.createElement('div');
   root.className = 'ep-root';
@@ -1006,9 +1271,10 @@
   }
 
   root.innerHTML = `
-    <button type="button" class="ep-edge-btn" id="ep-edge-btn" aria-label="Open EvalPulse Sidebar">
+    <button type="button" class="ep-edge-btn" id="ep-edge-btn" aria-label="Open EvalPulse Sidebar (drag vertically to move)">
       <span class="ep-dot" id="ep-edge-dot"></span>
       <span>EP</span>
+      <span class="ep-edge-readout" id="ep-edge-readout"></span>
     </button>
 
     <div class="ep-scrim" id="ep-scrim"></div>
@@ -1020,7 +1286,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.5</span>
+          <span class="ep-ver">v3.5.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1028,19 +1294,27 @@
         </div>
       </div>
 
-      <div class="ep-sb-tabs">
+      <div class="ep-sb-tabs" id="ep-sb-tabs">
         <button type="button" class="ep-sb-tab" data-t="analyze">Analyze</button>
         <button type="button" class="ep-sb-tab" data-t="engine">Engine</button>
         <button type="button" class="ep-sb-tab" data-t="style">Style</button>
         <button type="button" class="ep-sb-tab" data-t="about">About</button>
+        <span class="ep-tab-indicator" id="ep-tab-indicator"></span>
       </div>
 
       <div class="ep-sb-body">
         <!-- Analyze Tab -->
         <div class="ep-sb-pane" id="ep-pane-analyze">
+          <div class="ep-board-status" id="ep-board-status">
+            <span class="ep-dot" id="ep-board-dot"></span>
+            <span id="ep-board-status-txt">Checking board…</span>
+          </div>
+
           <div class="ep-toast" id="ep-toast"></div>
+
           <div class="ep-action-row">
             <button type="button" class="ep-cta" id="ep-start">${ICON_PLAY}<span>Start Analysis</span></button>
+            <button type="button" class="ep-reload-btn" id="ep-reload-btn" title="Re-sync / reload board" aria-label="Re-sync board">${ICON_RELOAD}</button>
             <div class="ep-turn-badge" id="ep-turn">
               <span class="ep-dot" id="ep-turn-dot"></span>
               <span id="ep-turn-txt">Idle</span>
@@ -1055,7 +1329,7 @@
               </div>
               <span class="ep-ev" id="ep-ev">0.0</span>
             </div>
-            <div class="ep-eval-track"><div class="ep-eval-fill" id="ep-eval-fill"></div></div>
+            <div class="ep-eval-track" id="ep-eval-track"><div class="ep-eval-fill" id="ep-eval-fill"></div></div>
             <div class="ep-rs" id="ep-rs">Open a board on ${ADAPTER.name} to begin.</div>
             <div class="ep-meta-row">
               <div class="ep-th" id="ep-th"></div>
@@ -1126,6 +1400,10 @@
           </div>
 
           <label class="ep-toggle-row">
+            <span>Mini Readout on EP Pill</span>
+            <input type="checkbox" id="ep-pill-readout" ${settings.showPillReadout ? 'checked' : ''}>
+          </label>
+          <label class="ep-toggle-row">
             <span>Auto-Start on Board Detected</span>
             <input type="checkbox" id="ep-autostart" ${settings.autoStart ? 'checked' : ''}>
           </label>
@@ -1148,10 +1426,19 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.5</div>
-          <div class="ep-rs" style="margin-bottom:8px;">
+          <div class="ep-about-sec">EvalPulse v3.5.1</div>
+          <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
+
+          <div class="ep-about-sec">Engine Settings Guide</div>
+          <ul class="ep-about-list">
+            <li><b>Elo (800–3200):</b> Caps Stockfish's playing strength. Setting <b>3200</b> disables strength limiting (Max). Below 1320 uses Skill Level + node limits.</li>
+            <li><b>Depth (1–30):</b> How many plies (half-moves) ahead Stockfish tries to search. Higher depth finds deeper tactics but takes longer. Mobile sweet spot: <b>12–16</b>.</li>
+            <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
+            <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
+            <li><b>MultiPV (1–4):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, or <b>3</b> for style variety and alternative lines.</li>
+          </ul>
 
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
@@ -1161,14 +1448,18 @@
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
           </ul>
 
-          <div class="ep-about-sec">Detected Platform</div>
-          <div class="ep-rs">${ADAPTER.name} (${HOST || 'local'})</div>
+          <div class="ep-about-sec">Board DOM Diagnostic</div>
+          <div class="ep-rs" style="font-size:10.5px;">
+            Only runs when you tap the button below (zero cost during play). Copies detected board/piece markup to help tune site adapters like TakeTakeTake.
+          </div>
+          <button type="button" class="ep-sec-btn" id="ep-diag-btn">Inspect &amp; Copy Board DOM</button>
+          <pre class="ep-diag-pre" id="ep-diag-out"></pre>
         </div>
       </div>
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.5.0</span>
+        <span>v3.5.1</span>
       </div>
     </aside>
   `;
@@ -1177,7 +1468,7 @@
   const $ = id => document.getElementById(id);
 
   // =========================================================================
-  // Theme, Sidebar & UI Helpers
+  // Theme, Pill Positioning, Status & UI Helpers
   // =========================================================================
   function applyTheme() {
     let useLight = settings.theme === 'light';
@@ -1189,21 +1480,81 @@
     if (sel && sel.value !== settings.theme) sel.value = settings.theme;
   }
 
+  function applyPillPos() {
+    const btn = $('ep-edge-btn');
+    if (!btn) return;
+    btn.style.top = `${settings.pillTopPct}%`;
+  }
+
+  function setPillReadout(text) {
+    const el = $('ep-edge-readout');
+    if (!el) return;
+    const show = Boolean(settings.showPillReadout && running && text);
+    el.textContent = show ? text : '';
+    el.classList.toggle('vis', show);
+  }
+
+  function setSearchingState(isSearching) {
+    searching = Boolean(isSearching);
+    const track = $('ep-eval-track');
+    if (track) track.classList.toggle('searching', searching && running);
+  }
+
+  function updateBoardStatus() {
+    const badge = $('ep-board-status');
+    const txt = $('ep-board-status-txt');
+    const dot = $('ep-board-dot');
+    if (!badge || !txt || !dot) return;
+
+    badge.classList.remove('ok', 'warn', 'miss');
+    dot.classList.remove('you', 'opp', 'pulse');
+
+    const board = ADAPTER.getBoard();
+    if (board) {
+      const grid = ADAPTER.getGrid(board);
+      if (grid) {
+        badge.classList.add('ok');
+        dot.classList.add('you');
+        txt.textContent = `Board detected (${ADAPTER.name})`;
+      } else {
+        badge.classList.add('warn');
+        txt.textContent = `Board found, waiting for pieces…`;
+      }
+      return;
+    }
+
+    const canvasCount = document.querySelectorAll('canvas').length;
+    const iframeCount = document.querySelectorAll('iframe').length;
+    if (canvasCount > 0 || iframeCount > 0) {
+      badge.classList.add('warn');
+      txt.textContent = `No DOM board (${canvasCount} canvas, ${iframeCount} iframe)`;
+    } else {
+      badge.classList.add('miss');
+      txt.textContent = `No live board found on ${ADAPTER.name}`;
+    }
+  }
+
   function setSidebarOpen(open) {
     sidebarOpen = Boolean(open);
     $('ep-sidebar').classList.toggle('open', sidebarOpen);
     $('ep-scrim').classList.toggle('open', sidebarOpen);
     $('ep-edge-btn').classList.toggle('hidden', sidebarOpen);
+    if (sidebarOpen) updateBoardStatus();
   }
 
+  const TAB_ORDER = ['analyze', 'engine', 'style', 'about'];
   function setTab(tabName) {
-    settings.activeTab = ['analyze', 'engine', 'style', 'about'].includes(tabName) ? tabName : 'analyze';
+    settings.activeTab = TAB_ORDER.includes(tabName) ? tabName : 'analyze';
     root.querySelectorAll('.ep-sb-tab').forEach(b => {
       b.classList.toggle('act', b.dataset.t === settings.activeTab);
     });
     root.querySelectorAll('.ep-sb-pane').forEach(p => {
       p.classList.toggle('act', p.id === `ep-pane-${settings.activeTab}`);
     });
+    const idx = TAB_ORDER.indexOf(settings.activeTab);
+    const indicator = $('ep-tab-indicator');
+    if (indicator) indicator.style.transform = `translateX(${idx * 100}%)`;
+    if (settings.activeTab === 'analyze') updateBoardStatus();
     saveSettings();
   }
 
@@ -1326,17 +1677,22 @@
   function clearArrows() {
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
     activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
+    lastArrowRenderKey = '';
   }
 
   function drawArrows(primary, engineTop, threat, flipped) {
+    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${flipped ? 1 : 0}`;
+    const existing = document.getElementById('ep-arrow-svg');
+    if (existing && renderKey === lastArrowRenderKey) return;
+
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
     activeArrows = { primary, engineTop, threat, flipped };
+    lastArrowRenderKey = renderKey;
 
     const board = ADAPTER.getBoard();
     if (!board) return;
     if (!primary && !engineTop && !(settings.showThreat && threat)) return;
 
-    // Ensure board establishes positioning context for absolute SVG
     const pos = window.getComputedStyle(board).position;
     if (pos === 'static') {
       board.style.position = 'relative';
@@ -1433,11 +1789,13 @@
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);
 
-      $('ep-mv').textContent = Core.formatMoveDisplay(chosen.move, false);
+      const compactMv = Core.formatMoveDisplay(chosen.move, false);
+      $('ep-mv').textContent = compactMv;
       updatePromoPill(chosen.move);
       $('ep-rs').textContent = isFinal
         ? `${picked.note} · ${parsed ? parsed.uci : chosen.move}`
         : `Refining · ${parsed ? parsed.uci : chosen.move}`;
+      setPillReadout(`${compactMv.replace(' → ', '→')} ${evStr}`);
 
       const threatMove = chosen.reply || predictedReply || null;
       lastThreatMove = threatMove;
@@ -1447,7 +1805,6 @@
 
       drawArrows(chosen.move, top.move, threatMove, flipped);
     } else {
-      // Opponent's turn: keep threat arrow visible using the opponent's best engine move!
       updateTurnBadge('opp');
       const oppThreat = top.move || predictedReply || lastThreatMove || null;
       lastThreatMove = oppThreat;
@@ -1460,6 +1817,7 @@
       $('ep-th').textContent = (settings.showThreat && oppThreat)
         ? `Threat: ${Core.formatMoveDisplay(oppThreat, false)}`
         : '';
+      setPillReadout(`Opp ${evStr}`);
 
       drawArrows(null, null, oppThreat, flipped);
     }
@@ -1500,6 +1858,7 @@
         }
       }
     } else if (line.startsWith('bestmove')) {
+      setSearchingState(false);
       const list = Object.keys(pvCandidates).map(Number).sort((a, b) => a - b).map(k => pvCandidates[k]);
       pvCandidates = {};
       if (list.length > 0) {
@@ -1509,7 +1868,7 @@
   };
 
   // =========================================================================
-  // Turn Detection, Sync & Observers
+  // Turn Detection, Sync, SPA Reload Recovery & Observers
   // =========================================================================
   function resolveTurn(board, oldG, newG, fallback) {
     if (Core.gridToPlacement(newG) === Core.START_PLACEMENT) return 'w';
@@ -1542,6 +1901,7 @@
       if (onlyOwnOverlay) return;
 
       if ((activeArrows.primary || activeArrows.threat) && !document.getElementById('ep-arrow-svg')) {
+        lastArrowRenderKey = '';
         drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
       }
       scheduleSync();
@@ -1557,6 +1917,7 @@
       resizeObserver = new ResizeObserver(() => {
         if (!running) return;
         if (activeArrows.primary || activeArrows.threat) {
+          lastArrowRenderKey = '';
           drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
         }
         if (SITE === 'lichess.org' || SITE === 'taketaketake.com') {
@@ -1570,9 +1931,13 @@
   function syncBoardState(force) {
     if (!running) return;
     const board = ADAPTER.getBoard();
-    if (!board) return;
+    if (!board) {
+      updateBoardStatus();
+      return;
+    }
 
     attachBoardObservers(board);
+    updateBoardStatus();
 
     const newPlayerColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
     const orientationChanged = newPlayerColor !== playerColor;
@@ -1624,10 +1989,12 @@
     if (currentSide === playerColor) {
       $('ep-mv').textContent = 'Analyzing...';
       updatePromoPill(null);
+      setPillReadout('…');
     } else {
       $('ep-mv').textContent = 'Opponent turn';
       updatePromoPill(null);
       $('ep-rs').textContent = 'Evaluating opponent threats...';
+      setPillReadout('Opp …');
     }
 
     nativeAnalyze(Core.buildFen(ng, currentSide, fenState));
@@ -1650,8 +2017,43 @@
     }
   }
 
+  function resyncBoard() {
+    const rBtn = $('ep-reload-btn');
+    if (rBtn) {
+      rBtn.classList.remove('spin');
+      void rBtn.offsetWidth;
+      rBtn.classList.add('spin');
+    }
+    cachedBoard = null;
+    observedBoard = null;
+    boardObserver?.disconnect();
+    resizeObserver?.disconnect();
+    clearArrows();
+    prevGrid = null;
+    lastPlacement = '';
+    lastThreatMove = null;
+    fenState = Core.createInitialFenState();
+    pvCandidates = {};
+    lastCandidates = [];
+    lastDepth = 0;
+    updateBoardStatus();
+
+    if (running) {
+      const board = ADAPTER.getBoard();
+      if (board) {
+        syncBoardState(true);
+      } else {
+        showToast(`No live board found on ${ADAPTER.name}.`);
+      }
+    } else if (!ADAPTER.getBoard()) {
+      showToast(`No live board found on ${ADAPTER.name}.`);
+    }
+  }
+
   function startEngineSession() {
+    cachedBoard = null;
     const board = ADAPTER.getBoard();
+    updateBoardStatus();
     if (!board) return false;
     running = true;
 
@@ -1691,6 +2093,7 @@
     updateDiagLine();
     renderCandidateLines([]);
     updatePromoPill(null);
+    setPillReadout('');
 
     const btn = $('ep-start');
     btn.innerHTML = `${ICON_PLAY}<span>Start Analysis</span>`;
@@ -1702,11 +2105,56 @@
   }
 
   // =========================================================================
+  // Draggable Right-Edge EP Pill (Tap vs. Vertical Drag)
+  // =========================================================================
+  const edgeBtn = $('ep-edge-btn');
+  let pillDrag = null;
+
+  edgeBtn.addEventListener('pointerdown', e => {
+    pillDrag = {
+      id: e.pointerId,
+      startY: e.clientY,
+      startTopPx: edgeBtn.getBoundingClientRect().top + edgeBtn.getBoundingClientRect().height / 2,
+      moved: false
+    };
+    edgeBtn.setPointerCapture?.(e.pointerId);
+  });
+
+  edgeBtn.addEventListener('pointermove', e => {
+    if (!pillDrag || e.pointerId !== pillDrag.id) return;
+    const dy = e.clientY - pillDrag.startY;
+    if (!pillDrag.moved && Math.abs(dy) >= 8) {
+      pillDrag.moved = true;
+      edgeBtn.classList.add('dragging');
+    }
+    if (pillDrag.moved) {
+      const vh = window.innerHeight || 800;
+      const pct = Math.max(12, Math.min(86, ((pillDrag.startTopPx + dy) / vh) * 100));
+      settings.pillTopPct = Math.round(pct);
+      edgeBtn.style.top = `${settings.pillTopPct}%`;
+    }
+  });
+
+  function finishPillDrag(e) {
+    if (!pillDrag || (e && e.pointerId !== pillDrag.id)) return;
+    const wasDrag = pillDrag.moved;
+    pillDrag = null;
+    edgeBtn.classList.remove('dragging');
+    if (wasDrag) {
+      saveSettings();
+    } else {
+      setSidebarOpen(true);
+    }
+  }
+  edgeBtn.addEventListener('pointerup', finishPillDrag);
+  edgeBtn.addEventListener('pointercancel', finishPillDrag);
+
+  // =========================================================================
   // Event Binding
   // =========================================================================
-  $('ep-edge-btn').onclick = () => setSidebarOpen(true);
   $('ep-close-btn').onclick = () => setSidebarOpen(false);
   $('ep-scrim').onclick = () => setSidebarOpen(false);
+  $('ep-reload-btn').onclick = () => resyncBoard();
 
   $('ep-theme-btn').onclick = () => {
     settings.theme = root.classList.contains('ep-theme-light') ? 'dark' : 'light';
@@ -1723,6 +2171,27 @@
       stopEngineSession();
     } else if (!startEngineSession()) {
       showToast(`Open a live board on ${ADAPTER.name} first.`);
+    }
+  };
+
+  // Board DOM Diagnostic button (on-demand only)
+  $('ep-diag-btn').onclick = () => {
+    const pre = $('ep-diag-out');
+    const btn = $('ep-diag-btn');
+    const text = runDomDiagnostic();
+    pre.textContent = text;
+    pre.classList.add('vis');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = 'Copied DOM Diagnostic!';
+        setTimeout(() => { btn.textContent = 'Inspect & Copy Board DOM'; }, 2200);
+      }).catch(() => {
+        btn.textContent = 'Diagnostic Ready Below';
+        setTimeout(() => { btn.textContent = 'Inspect & Copy Board DOM'; }, 2200);
+      });
+    } else {
+      btn.textContent = 'Diagnostic Ready Below';
+      setTimeout(() => { btn.textContent = 'Inspect & Copy Board DOM'; }, 2200);
     }
   };
 
@@ -1792,6 +2261,16 @@
     saveSettings();
   };
 
+  $('ep-pill-readout').onchange = e => {
+    settings.showPillReadout = e.target.checked;
+    saveSettings();
+    if (!settings.showPillReadout) {
+      setPillReadout('');
+    } else if (lastCandidates.length > 0 && running) {
+      renderAnalysis(lastCandidates, !searching);
+    }
+  };
+
   $('ep-autostart').onchange = e => {
     settings.autoStart = e.target.checked;
     saveSettings();
@@ -1800,8 +2279,9 @@
   $('ep-showthr').onchange = e => {
     settings.showThreat = e.target.checked;
     saveSettings();
+    lastArrowRenderKey = '';
     if (lastCandidates.length > 0) {
-      renderAnalysis(lastCandidates, true);
+      renderAnalysis(lastCandidates, !searching);
     } else if (activeArrows.primary || activeArrows.threat) {
       drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
     }
@@ -1810,6 +2290,7 @@
   $('ep-showeng').onchange = e => {
     settings.showEngineLine = e.target.checked;
     saveSettings();
+    lastArrowRenderKey = '';
     if (activeArrows.primary || activeArrows.threat) {
       drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
     }
@@ -1834,7 +2315,7 @@
     });
 
     if (lastCandidates.length > 0) {
-      renderAnalysis(lastCandidates, true);
+      renderAnalysis(lastCandidates, !searching);
     }
   });
 
@@ -1844,7 +2325,6 @@
     if (themeMq.addEventListener) themeMq.addEventListener('change', onThemeChange);
   }
 
-  // Cleanup hook when tab switches or page unloads
   window.__epStopSession = stopEngineSession;
   window.addEventListener('beforeunload', () => {
     stopEngineSession();
@@ -1853,8 +2333,10 @@
 
   // Initial state sync
   applyTheme();
+  applyPillPos();
   setTab(settings.activeTab);
   updateSummaryLabels();
+  updateBoardStatus();
 
   autoStartTimer = setInterval(() => {
     if (settings.autoStart && !running) {

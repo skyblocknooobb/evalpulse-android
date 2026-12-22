@@ -135,6 +135,8 @@
       activeTab,
       showThreat: src.showThreat !== undefined ? Boolean(src.showThreat) : true,
       showEngineLine: src.showEngineLine !== undefined ? Boolean(src.showEngineLine) : true,
+      showPillReadout: src.showPillReadout !== undefined ? Boolean(src.showPillReadout) : true,
+      pillTopPct: clampInt(src.pillTopPct, 12, 86, 50),
       autoStart: Boolean(src.autoStart)
     };
   }
@@ -427,7 +429,7 @@
   }
 
   const api = {
-    VERSION: '3.5.0',
+    VERSION: '3.5.1',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

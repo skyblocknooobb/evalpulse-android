@@ -2,9 +2,9 @@ name: Build EvalPulse APK
 
 on:
   push:
-    branches: [ "main", "working", "v3.1", "v3.5" ]
+    branches: [ "main", "working", "v3.5" ]
   pull_request:
-    branches: [ "main", "working", "v3.1", "v3.5" ]
+    branches: [ "main", "working", "v3.5" ]
 
 jobs:
   build:

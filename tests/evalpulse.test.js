@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.5 Core & Regression Tests');
+console.log('EvalPulse v3.5.1 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -200,6 +200,22 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
   }
   assert.strictEqual(fs.existsSync(path.join(projectRoot, 'app/src/main/assets/review.html')), false);
   assert.strictEqual(fs.existsSync(path.join(projectRoot, 'app/src/main/assets/chess.js')), false);
+});
+
+
+// 8. v3.5.1 Version & Pill Settings
+test('v3.5.1 version and draggable EP pill settings validate cleanly', () => {
+  assert.strictEqual(Core.VERSION, '3.5.1');
+  const d = Core.validateSettings({});
+  assert.strictEqual(d.showPillReadout, true);
+  assert.strictEqual(d.pillTopPct, 50);
+
+  const c = Core.validateSettings({ showPillReadout: false, pillTopPct: 5 });
+  assert.strictEqual(c.showPillReadout, false);
+  assert.strictEqual(c.pillTopPct, 12);
+
+  const h = Core.validateSettings({ pillTopPct: 99 });
+  assert.strictEqual(h.pillTopPct, 86);
 });
 
 if (process.exitCode) {
