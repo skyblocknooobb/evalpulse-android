@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.5.1 Core & Regression Tests');
+console.log('EvalPulse v3.5.3 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -204,8 +204,8 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 
 // 8. v3.5.1 Version & Pill Settings
-test('v3.5.1 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.5.1');
+test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
+  assert.strictEqual(Core.VERSION, '3.5.3');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -216,6 +216,20 @@ test('v3.5.1 version and draggable EP pill settings validate cleanly', () => {
 
   const h = Core.validateSettings({ pillTopPct: 99 });
   assert.strictEqual(h.pillTopPct, 86);
+});
+
+
+// 9. Material Balance Calculation
+test('computeMaterialBalance reports accurate material differences', () => {
+  const g = Array.from({ length: 8 }, () => Array(8).fill(null));
+  g[7][4] = 'K'; g[0][4] = 'k';
+  g[6][0] = 'P'; g[6][1] = 'P'; g[7][3] = 'Q';
+  g[1][0] = 'p'; g[0][0] = 'r';
+  const m = Core.computeMaterialBalance(g);
+  assert.strictEqual(m.white, 11);
+  assert.strictEqual(m.black, 6);
+  assert.strictEqual(m.diff, 5);
+  assert.strictEqual(m.label, 'White +5');
 });
 
 if (process.exitCode) {

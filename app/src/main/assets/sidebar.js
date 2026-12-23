@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV351Injected) return;
+  if (window.__epV353Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV351Injected = true;
+  window.__epV353Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -57,6 +57,8 @@
   let lastLiveRenderTs = 0;
   let lastDepth = 0;
   let lastNps = 0;
+  let lastFen = '';
+  let evalHistory = [];
 
   let cachedBoard = null;
   let boardObserver = null;
@@ -382,8 +384,13 @@
 
   function queryBoardInRoot(searchRoot) {
     for (const sel of BOARD_SELECTORS) {
-      const el = searchRoot.querySelector(sel);
-      if (el) return el;
+      const list = searchRoot.querySelectorAll(sel);
+      for (const el of list) {
+        const tag = el.tagName ? el.tagName.toLowerCase() : '';
+        if (tag === 'html' || tag === 'body') continue;
+        if (el.id && el.id.startsWith('ep-')) continue;
+        return el;
+      }
     }
     return null;
   }
@@ -553,6 +560,26 @@
       if (report.pieceSample.length >= 4) break;
     }
 
+    // Scan for SAN move list containers (helps support canvas-based sites like TakeTakeTake)
+    report.moveListCandidates = [];
+    const sanRe = /\b(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)\b/g;
+    for (const el of document.querySelectorAll('ol, ul, [class*="move" i], [data-testid*="move" i], div')) {
+      if (el.closest && el.closest('#ep-v35-root')) continue;
+      if (el.children.length < 2 || el.children.length > 180) continue;
+      const txt = (el.innerText || '').trim();
+      if (txt.length < 6 || txt.length > 2500) continue;
+      const matches = txt.match(sanRe) || [];
+      if (matches.length >= 4) {
+        report.moveListCandidates.push({
+          tag: el.tagName.toLowerCase(),
+          cls: (typeof el.className === 'string' ? el.className : '').slice(0, 90),
+          childCount: el.children.length,
+          sample: txt.replace(/\s+/g, ' ').slice(0, 140)
+        });
+        if (report.moveListCandidates.length >= 4) break;
+      }
+    }
+
     return JSON.stringify(report, null, 2);
   }
 
@@ -560,7 +587,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v351-style';
+  css.id = 'ep-v353-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1032,6 +1059,110 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
+    /* v3.5.3 Analyze QoL Cards */
+    .ep-pos-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-bottom: 7px;
+    }
+    .ep-pos-stat {
+      background: var(--ep-bg);
+      border: 1px solid var(--ep-border);
+      border-radius: 7px;
+      padding: 5px 6px;
+      text-align: center;
+    }
+    .ep-pos-k { font-size: 9px; font-weight: 700; text-transform: uppercase; color: var(--ep-muted); letter-spacing: 0.04em; }
+    .ep-pos-v { font-family: var(--ep-mono); font-size: 11px; font-weight: 700; color: var(--ep-text); margin-top: 1px; }
+    .ep-mat-bar {
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(148, 163, 184, 0.25);
+      overflow: hidden;
+      margin: 5px 0 7px;
+    }
+    .ep-mat-fill { height: 100%; width: 50%; background: var(--ep-text); transition: width 0.2s ease; }
+    .ep-fen-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--ep-bg);
+      border: 1px solid var(--ep-border);
+      border-radius: 7px;
+      padding: 4px 7px;
+    }
+    .ep-fen-txt {
+      flex: 1;
+      font-family: var(--ep-mono);
+      font-size: 9.5px;
+      color: var(--ep-sec);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ep-mini-btn {
+      border: 1px solid var(--ep-border-strong);
+      border-radius: 6px;
+      background: var(--ep-card);
+      color: var(--ep-cyan);
+      font-family: var(--ep-font);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s ease, transform 0.12s ease;
+    }
+    .ep-mini-btn:active { transform: scale(0.95); }
+    .ep-chip-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      margin-bottom: 9px;
+    }
+    .ep-chip-row.c3 { grid-template-columns: repeat(3, 1fr); }
+    .ep-chip {
+      height: 30px;
+      border: 1px solid var(--ep-border);
+      border-radius: 7px;
+      background: var(--ep-card);
+      color: var(--ep-muted);
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+    .ep-chip:active { transform: scale(0.95); }
+    .ep-chip.act {
+      background: var(--ep-cyan-soft);
+      border-color: var(--ep-cyan);
+      color: var(--ep-cyan);
+    }
+    .ep-hist-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+    .ep-hist-empty { font-size: 10.5px; color: var(--ep-muted); }
+    .ep-hist-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 7px;
+      border-radius: 6px;
+      background: var(--ep-bg);
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      color: var(--ep-sec);
+    }
+    .ep-hist-ev { font-weight: 700; color: var(--ep-cyan); }
+    .ep-hist-ev.pos { color: var(--ep-mint); }
+    .ep-hist-ev.neg { color: var(--ep-rose); }
+
     /* Directly editable numerical inputs (no sliders) */
     .ep-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
     .ep-field {
@@ -1286,7 +1417,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.5.1</span>
+          <span class="ep-ver">v3.5.3</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1338,13 +1469,59 @@
             <div class="ep-lines" id="ep-lines"></div>
           </div>
 
-          <div class="ep-card" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;">
-            <span style="color:var(--ep-muted);">Active Style</span>
-            <strong id="ep-active-style-lbl" style="color:var(--ep-cyan);">Engine Best</strong>
-          </div>
-          <div class="ep-card" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;">
-            <span style="color:var(--ep-muted);">Target</span>
+          <div class="ep-card" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;padding:8px 11px;">
+            <span style="color:var(--ep-muted);">Style · <strong id="ep-active-style-lbl" style="color:var(--ep-cyan);">Engine Best</strong></span>
             <span id="ep-active-target-lbl" style="font-family:var(--ep-mono);font-weight:700;">1600 Elo · d14</span>
+          </div>
+
+          <!-- Compact Position Info + Material Balance -->
+          <div class="ep-card">
+            <div class="ep-pos-grid">
+              <div class="ep-pos-stat">
+                <div class="ep-pos-k">Turn</div>
+                <div class="ep-pos-v" id="ep-pos-turn">—</div>
+              </div>
+              <div class="ep-pos-stat">
+                <div class="ep-pos-k">Move</div>
+                <div class="ep-pos-v" id="ep-pos-move">—</div>
+              </div>
+              <div class="ep-pos-stat">
+                <div class="ep-pos-k">Board</div>
+                <div class="ep-pos-v" id="ep-pos-orient">—</div>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ep-muted);">
+              <span>Material</span>
+              <strong id="ep-mat-lbl" style="font-family:var(--ep-mono);color:var(--ep-text);">Even</strong>
+            </div>
+            <div class="ep-mat-bar"><div class="ep-mat-fill" id="ep-mat-fill"></div></div>
+            <div class="ep-fen-row">
+              <span class="ep-fen-txt" id="ep-fen-txt">No FEN yet</span>
+              <button type="button" class="ep-mini-btn" id="ep-copy-fen">Copy FEN</button>
+            </div>
+          </div>
+
+          <!-- Quick Strength Presets -->
+          <div class="ep-chip-row" id="ep-elo-presets">
+            <button type="button" class="ep-chip" data-elo="1000">1000</button>
+            <button type="button" class="ep-chip" data-elo="1600">1600</button>
+            <button type="button" class="ep-chip" data-elo="2200">2200</button>
+            <button type="button" class="ep-chip" data-elo="3200">Max</button>
+          </div>
+
+          <!-- Quick Toggles -->
+          <div class="ep-chip-row c3">
+            <button type="button" class="ep-chip" id="ep-qt-thr">Threat</button>
+            <button type="button" class="ep-chip" id="ep-qt-eng">Alt #1</button>
+            <button type="button" class="ep-chip" id="ep-qt-pill">EP Eval</button>
+          </div>
+
+          <!-- Recent Eval Log -->
+          <div class="ep-card">
+            <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ep-muted);margin-bottom:6px;">Recent Eval Log</div>
+            <div class="ep-hist-list" id="ep-hist-list">
+              <div class="ep-hist-empty">Start analysis to track eval shifts.</div>
+            </div>
           </div>
         </div>
 
@@ -1426,7 +1603,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.5.1</div>
+          <div class="ep-about-sec">EvalPulse v3.5.3</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1459,7 +1636,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.5.1</span>
+        <span>v3.5.3</span>
       </div>
     </aside>
   `;
@@ -1525,7 +1702,10 @@
 
     const canvasCount = document.querySelectorAll('canvas').length;
     const iframeCount = document.querySelectorAll('iframe').length;
-    if (canvasCount > 0 || iframeCount > 0) {
+    if (SITE === 'taketaketake.com' && canvasCount > 0) {
+      badge.classList.add('warn');
+      txt.textContent = `Canvas board detected (DOM pieces unavailable)`;
+    } else if (canvasCount > 0 || iframeCount > 0) {
       badge.classList.add('warn');
       txt.textContent = `No DOM board (${canvasCount} canvas, ${iframeCount} iframe)`;
     } else {
@@ -1558,6 +1738,59 @@
     saveSettings();
   }
 
+  function updateQuickChips() {
+    $('ep-qt-thr')?.classList.toggle('act', settings.showThreat);
+    $('ep-qt-eng')?.classList.toggle('act', settings.showEngineLine);
+    $('ep-qt-pill')?.classList.toggle('act', settings.showPillReadout);
+    const activeElo = settings.isMaxElo ? 3200 : settings.elo;
+    document.querySelectorAll('#ep-elo-presets .ep-chip').forEach(btn => {
+      btn.classList.toggle('act', parseInt(btn.dataset.elo, 10) === activeElo);
+    });
+  }
+
+  function updatePositionInfo(grid, fen) {
+    const turnEl = $('ep-pos-turn');
+    const moveEl = $('ep-pos-move');
+    const orientEl = $('ep-pos-orient');
+    const matLbl = $('ep-mat-lbl');
+    const matFill = $('ep-mat-fill');
+    const fenEl = $('ep-fen-txt');
+    if (turnEl) turnEl.textContent = grid ? (currentSide === 'w' ? 'White' : 'Black') : '—';
+    if (moveEl) moveEl.textContent = grid ? `#${fenState.fullMoveNumber}` : '—';
+    if (orientEl) orientEl.textContent = grid ? (playerColor === 'w' ? 'White' : 'Black') : '—';
+    if (fenEl) fenEl.textContent = fen || 'No FEN yet';
+    if (grid && Core.computeMaterialBalance) {
+      const m = Core.computeMaterialBalance(grid);
+      if (matLbl) matLbl.textContent = m.label;
+      if (matFill) {
+        const pct = Math.max(12, Math.min(88, 50 + m.diff * 4.5));
+        matFill.style.width = `${pct.toFixed(1)}%`;
+      }
+    }
+  }
+
+  function recordEvalHistory(label, evStr, whiteCp) {
+    if (!label) return;
+    const last = evalHistory[0];
+    if (last && last.label === label) {
+      last.evStr = evStr;
+      last.whiteCp = whiteCp;
+    } else {
+      evalHistory.unshift({ label, evStr, whiteCp });
+      if (evalHistory.length > 6) evalHistory.pop();
+    }
+    const box = $('ep-hist-list');
+    if (!box) return;
+    if (!evalHistory.length) {
+      box.innerHTML = '<div class="ep-hist-empty">Start analysis to track eval shifts.</div>';
+      return;
+    }
+    box.innerHTML = evalHistory.map(item => {
+      const cls = item.whiteCp > 80 ? ' pos' : (item.whiteCp < -80 ? ' neg' : '');
+      return `<div class="ep-hist-item"><span>${item.label}</span><span class="ep-hist-ev${cls}">${item.evStr}</span></div>`;
+    }).join('');
+  }
+
   function updateSummaryLabels() {
     const p = Core.getPersonality(settings.style);
     const sLbl = $('ep-active-style-lbl');
@@ -1569,6 +1802,7 @@
     }
     const eloTag = $('ep-elo-tag');
     if (eloTag) eloTag.textContent = settings.isMaxElo ? 'MAX' : '3200=Max';
+    updateQuickChips();
   }
 
   function showToast(msg) {
@@ -1781,6 +2015,12 @@
     updateDiagLine();
     renderCandidateLines(list);
 
+    if (isFinal) {
+      const sideTag = currentSide === 'w' ? 'W' : 'B';
+      const mvShort = Core.formatMoveDisplay(top.move, false).replace(' → ', '→');
+      recordEvalHistory(`${fenState.fullMoveNumber}. ${sideTag} · ${mvShort}`, evStr, whiteCp);
+    }
+
     if (currentSide === playerColor) {
       updateTurnBadge('you');
       const g = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
@@ -1954,7 +2194,9 @@
         updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
         pvCandidates = {};
         lastDepth = 0;
-        nativeAnalyze(Core.buildFen(ng, currentSide, fenState));
+        lastFen = Core.buildFen(ng, currentSide, fenState);
+    updatePositionInfo(ng, lastFen);
+    nativeAnalyze(lastFen);
       }
       return;
     }
@@ -1997,7 +2239,9 @@
       setPillReadout('Opp …');
     }
 
-    nativeAnalyze(Core.buildFen(ng, currentSide, fenState));
+    lastFen = Core.buildFen(ng, currentSide, fenState);
+    updatePositionInfo(ng, lastFen);
+    nativeAnalyze(lastFen);
   }
 
   function scheduleSync() {
@@ -2036,6 +2280,11 @@
     pvCandidates = {};
     lastCandidates = [];
     lastDepth = 0;
+    lastFen = '';
+    evalHistory = [];
+    updatePositionInfo(null, '');
+    const hl = $('ep-hist-list');
+    if (hl) hl.innerHTML = '<div class="ep-hist-empty">Start analysis to track eval shifts.</div>';
     updateBoardStatus();
 
     if (running) {
@@ -2105,16 +2354,19 @@
   }
 
   // =========================================================================
-  // Draggable Right-Edge EP Pill (Tap vs. Vertical Drag)
+  // Draggable Right-Edge EP Pill (Reliable Tap vs. Vertical Drag)
   // =========================================================================
   const edgeBtn = $('ep-edge-btn');
   let pillDrag = null;
+  let lastTouchOpenTs = 0;
 
   edgeBtn.addEventListener('pointerdown', e => {
+    const r = edgeBtn.getBoundingClientRect();
     pillDrag = {
       id: e.pointerId,
       startY: e.clientY,
-      startTopPx: edgeBtn.getBoundingClientRect().top + edgeBtn.getBoundingClientRect().height / 2,
+      startTopPx: r.top + r.height / 2,
+      startTs: Date.now(),
       moved: false
     };
     edgeBtn.setPointerCapture?.(e.pointerId);
@@ -2123,7 +2375,9 @@
   edgeBtn.addEventListener('pointermove', e => {
     if (!pillDrag || e.pointerId !== pillDrag.id) return;
     const dy = e.clientY - pillDrag.startY;
-    if (!pillDrag.moved && Math.abs(dy) >= 8) {
+    const heldMs = Date.now() - pillDrag.startTs;
+    // Require >=22px vertical drag (or >=10px after holding >=200ms) so finger taps always open cleanly
+    if (!pillDrag.moved && (Math.abs(dy) >= 22 || (heldMs >= 200 && Math.abs(dy) >= 10))) {
       pillDrag.moved = true;
       edgeBtn.classList.add('dragging');
     }
@@ -2143,11 +2397,16 @@
     if (wasDrag) {
       saveSettings();
     } else {
+      lastTouchOpenTs = Date.now();
       setSidebarOpen(true);
     }
   }
   edgeBtn.addEventListener('pointerup', finishPillDrag);
   edgeBtn.addEventListener('pointercancel', finishPillDrag);
+  edgeBtn.addEventListener('click', () => {
+    if (Date.now() - lastTouchOpenTs < 400) return;
+    setSidebarOpen(true);
+  });
 
   // =========================================================================
   // Event Binding
@@ -2193,6 +2452,60 @@
       btn.textContent = 'Diagnostic Ready Below';
       setTimeout(() => { btn.textContent = 'Inspect & Copy Board DOM'; }, 2200);
     }
+  };
+
+  // Copy FEN
+  $('ep-copy-fen').onclick = () => {
+    const btn = $('ep-copy-fen');
+    if (!lastFen) { showToast('No FEN available yet.'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(lastFen).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy FEN'; }, 1800);
+      }).catch(() => showToast('Clipboard unavailable.'));
+    } else {
+      showToast('Clipboard unavailable.');
+    }
+  };
+
+  // Quick Elo Preset Chips
+  $('ep-elo-presets').addEventListener('click', e => {
+    const chip = e.target.closest('.ep-chip');
+    if (!chip) return;
+    const val = parseInt(chip.dataset.elo, 10);
+    if (!Number.isFinite(val)) return;
+    settings.isMaxElo = val >= Core.LIMITS.elo.max;
+    settings.elo = val;
+    const eloInp = $('ep-elo');
+    if (eloInp) eloInp.value = String(val);
+    saveSettings();
+    updateSummaryLabels();
+    if (running) syncBoardState(true);
+  });
+
+  // Quick Toggle Chips (synced with Engine tab checkboxes)
+  $('ep-qt-thr').onclick = () => {
+    settings.showThreat = !settings.showThreat;
+    const chk = $('ep-showthr'); if (chk) chk.checked = settings.showThreat;
+    saveSettings(); updateQuickChips();
+    lastArrowRenderKey = '';
+    if (lastCandidates.length > 0) renderAnalysis(lastCandidates, !searching);
+  };
+  $('ep-qt-eng').onclick = () => {
+    settings.showEngineLine = !settings.showEngineLine;
+    const chk = $('ep-showeng'); if (chk) chk.checked = settings.showEngineLine;
+    saveSettings(); updateQuickChips();
+    lastArrowRenderKey = '';
+    if (activeArrows.primary || activeArrows.threat) {
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);
+    }
+  };
+  $('ep-qt-pill').onclick = () => {
+    settings.showPillReadout = !settings.showPillReadout;
+    const chk = $('ep-pill-readout'); if (chk) chk.checked = settings.showPillReadout;
+    saveSettings(); updateQuickChips();
+    if (!settings.showPillReadout) setPillReadout('');
+    else if (lastCandidates.length > 0 && running) renderAnalysis(lastCandidates, !searching);
   };
 
   // Numerical Input Validation Helpers
@@ -2264,6 +2577,7 @@
   $('ep-pill-readout').onchange = e => {
     settings.showPillReadout = e.target.checked;
     saveSettings();
+    updateQuickChips();
     if (!settings.showPillReadout) {
       setPillReadout('');
     } else if (lastCandidates.length > 0 && running) {
@@ -2279,6 +2593,7 @@
   $('ep-showthr').onchange = e => {
     settings.showThreat = e.target.checked;
     saveSettings();
+    updateQuickChips();
     lastArrowRenderKey = '';
     if (lastCandidates.length > 0) {
       renderAnalysis(lastCandidates, !searching);
@@ -2290,6 +2605,7 @@
   $('ep-showeng').onchange = e => {
     settings.showEngineLine = e.target.checked;
     saveSettings();
+    updateQuickChips();
     lastArrowRenderKey = '';
     if (activeArrows.primary || activeArrows.threat) {
       drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped);

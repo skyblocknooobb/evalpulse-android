@@ -428,8 +428,29 @@
     };
   }
 
+  function computeMaterialBalance(grid) {
+    if (!Array.isArray(grid) || grid.length !== 8) {
+      return { white: 0, black: 0, diff: 0, label: 'Even' };
+    }
+    const vals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    let white = 0;
+    let black = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const ch = grid[r][f];
+        if (!ch) continue;
+        const v = vals[ch.toLowerCase()] || 0;
+        if (ch === ch.toUpperCase()) white += v;
+        else black += v;
+      }
+    }
+    const diff = white - black;
+    const label = diff === 0 ? 'Even' : (diff > 0 ? `White +${diff}` : `Black +${Math.abs(diff)}`);
+    return { white, black, diff, label };
+  }
+
   const api = {
-    VERSION: '3.5.1',
+    VERSION: '3.5.3',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -447,7 +468,8 @@
     buildFen,
     getPersonality,
     pickPersonalityMove,
-    computeArrowCoords
+    computeArrowCoords,
+    computeMaterialBalance
   };
 
   if (typeof module !== 'undefined' && module.exports) {

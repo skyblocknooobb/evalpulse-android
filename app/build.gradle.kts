@@ -11,8 +11,8 @@ android {
         applicationId = "com.skyblocknooobb.evalpulse"
         minSdk = 26
         targetSdk = 34
-        versionCode = 36
-        versionName = "3.5.1"
+        versionCode = 38
+        versionName = "3.5.3"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
