@@ -909,7 +909,7 @@
   }
 
   const api = {
-    VERSION: '3.6.5',
+    VERSION: '3.6.6',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

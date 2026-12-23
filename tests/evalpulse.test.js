@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.5 Core & Regression Tests');
+console.log('EvalPulse v3.6.6 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.5');
+  assert.strictEqual(Core.VERSION, '3.6.6');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.6.5');
+  assert.strictEqual(manifest.version, '3.6.6');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -399,6 +399,16 @@ test('validateSettings preserves clamped per-site preferences', () => {
   assert.strictEqual(res.sitePrefs['taketaketake.com'].pillTopPct, 86);
   assert.strictEqual(res.sitePrefs['taketaketake.com'].arrowOpacity, 0.3);
   assert.strictEqual(res.sitePrefs['chess.com'].pillTopPct, 40);
+});
+
+
+test('TakeTakeTake 8. a3 full game parses all 15 plies (not frozen at ply 2)', () => {
+  const txt = '02:50 Hasbrox 1285 H 3 min Rated 1 e4 d5 2 exd5 Qxd5 3 Nf3 Qe4+ 4 Be2 Qd5 5 O-O e5 6 c4 Qd8 7 Nc3 Nc6 8 a3 01:33 haibaras 1263 H';
+  const moves = Core.parseMoveListText(txt);
+  const st = Core.replaySanMoves(moves);
+  assert.strictEqual(st.plyCount, 15);
+  assert.strictEqual(st.side, 'b');
+  assert.strictEqual(st.fen, 'r1bqkbnr/ppp2ppp/2n5/4p3/2P5/P1N2N2/1P1PBPPP/R1BQ1RK1 b kq - 0 8');
 });
 
 if (process.exitCode) {

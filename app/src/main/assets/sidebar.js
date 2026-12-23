@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV365Injected) return;
+  if (window.__epV366Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV365Injected = true;
+  window.__epV366Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -422,20 +422,31 @@
   function findTakeTakeTakeMoveListEl() {
     if (cachedMoveListEl && cachedMoveListEl.isConnected) {
       const txt = (cachedMoveListEl.innerText || '');
-      if (/\b1\.?\s+(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/.test(txt)) return cachedMoveListEl;
+      const cachedCount = Core.parseMoveListText(txt).length;
+      // Only reuse cached element if it has moved beyond a single move-1 row (prevents freezing at ply 1-2!)
+      // and isn't missing newer moves in its parent container.
+      const parentTxt = (cachedMoveListEl.parentElement && cachedMoveListEl.parentElement.innerText) || '';
+      const parentCount = parentTxt && parentTxt.length <= 6000 ? Core.parseMoveListText(parentTxt).length : cachedCount;
+      if (cachedCount >= 3 && parentCount <= cachedCount) {
+        return cachedMoveListEl;
+      }
     }
     cachedMoveListEl = null;
 
-    // Look for the most compact container containing the SAN move list ("1 c4 e5 2 d4 ...")
+    // Pick the container with the MOST parsed SAN moves (breaking ties by smallest text length)
+    // so we never lock onto an individual "1 e4 d5" row instead of the full move list.
     let bestEl = null;
+    let bestCount = 0;
     let bestLen = Infinity;
     for (const el of document.querySelectorAll('div, ol, ul, section')) {
       if (el.id && el.id.startsWith('ep-')) continue;
       if (el.closest && el.closest('#ep-v35-root')) continue;
       const txt = (el.innerText || '').trim();
-      if (txt.length < 4 || txt.length > 4000) continue;
+      if (txt.length < 4 || txt.length > 6000) continue;
       if (!/(?:^|\s)1\.?\s+(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/.test(txt)) continue;
-      if (txt.length < bestLen) {
+      const count = Core.parseMoveListText(txt).length;
+      if (count > bestCount || (count === bestCount && txt.length < bestLen)) {
+        bestCount = count;
         bestLen = txt.length;
         bestEl = el;
       }
@@ -541,6 +552,8 @@
         lastTttOrientDebug = {
           method,
           ply,
+          canvasSize: `${canvas.width}x${canvas.height}`,
+          glPreserved: Boolean(window.__epWebGlPreserved),
           topAvg: topAvg !== null ? Number(topAvg.toFixed(2)) : null,
           botAvg: botAvg !== null ? Number(botAvg.toFixed(2)) : null,
           side,
@@ -720,7 +733,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v365-style';
+  css.id = 'ep-v366-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1215,7 +1228,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.6.5 Analyze QoL Cards */
+    /* v3.6.6 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1575,7 +1588,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.6.5</span>
+          <span class="ep-ver">v3.6.6</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1768,7 +1781,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.6.5</div>
+          <div class="ep-about-sec">EvalPulse v3.6.6</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1805,7 +1818,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.6.5</span>
+        <span>v3.6.6</span>
       </div>
     </aside>
   `;
