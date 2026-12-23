@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.5.3 Core & Regression Tests');
+console.log('EvalPulse v3.6.1 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.5.3');
+  assert.strictEqual(Core.VERSION, '3.6.1');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -230,6 +230,41 @@ test('computeMaterialBalance reports accurate material differences', () => {
   assert.strictEqual(m.black, 6);
   assert.strictEqual(m.diff, 5);
   assert.strictEqual(m.label, 'White +5');
+});
+
+
+// 10. TakeTakeTake SAN Move-List Parser & Replay Engine
+test('parseMoveListText extracts clean SAN moves from TakeTakeTake DOM text', () => {
+  const sample = 'LEVEL 12 Bot +4 1 c4 e5 2 d4 exd4 3 Qxd4 Nc6 4 Qe4+ Be7 5 Na3 Nf6 6 Qf4 O-O 7 g4 d5 8 g5 Ne8 9 cxd5 Qxd5 10 e4 Qd6 11 Qh4 h6 12 gxh6 gxh6';
+  const moves = Core.parseMoveListText(sample);
+  assert.strictEqual(moves.length, 24);
+  assert.strictEqual(moves[0], 'c4');
+  assert.strictEqual(moves[5], 'Nc6');
+  assert.strictEqual(moves[11], 'O-O');
+  assert.strictEqual(moves[23], 'gxh6');
+
+  const replayed = Core.replaySanMoves(moves);
+  assert.strictEqual(replayed.plyCount, 24);
+  assert.strictEqual(replayed.side, 'w');
+  assert.strictEqual(replayed.fullMoveNumber, 13);
+  assert.ok(replayed.fen.includes(' w '), 'Expected White to move after 12... gxh6');
+  assert.strictEqual(replayed.grid[0][6], 'k', 'Black king should have castled to g8');
+  assert.strictEqual(replayed.grid[0][5], 'r', 'Black rook should be on f8');
+});
+
+test('replaySanMoves handles underpromotions (e8=N, e8=R, e8=B, e8=Q)', () => {
+  const moves = Core.parseMoveListText('1 e4 d5 2 exd5 c6 3 dxc6 e6 4 cxb7 Bxb7');
+  const st = Core.replaySanMoves(moves);
+  assert.strictEqual(st.plyCount, 8);
+  assert.strictEqual(st.side, 'w');
+});
+
+
+// 11. TakeTakeTake Auto-Orientation Luminance Heuristic
+test('detectOrientationFromLuminance identifies White vs Black orientation', () => {
+  assert.strictEqual(Core.detectOrientationFromLuminance(90, 130, 4), 'w');
+  assert.strictEqual(Core.detectOrientationFromLuminance(135, 92, 4), 'b');
+  assert.strictEqual(Core.detectOrientationFromLuminance(100, 101, 4), null);
 });
 
 if (process.exitCode) {

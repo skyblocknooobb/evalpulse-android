@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV353Injected) return;
+  if (window.__epV361Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV353Injected = true;
+  window.__epV361Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -61,6 +61,10 @@
   let evalHistory = [];
 
   let cachedBoard = null;
+  let cachedMoveListEl = null;
+  let manualFlipOverride = null;
+  let autoDetectedTttFlip = null;
+  let lastSanState = null;
   let boardObserver = null;
   let resizeObserver = null;
   let observedBoard = null;
@@ -395,45 +399,96 @@
     return null;
   }
 
+  function findTakeTakeTakeMoveListEl() {
+    if (cachedMoveListEl && cachedMoveListEl.isConnected) {
+      const txt = (cachedMoveListEl.innerText || '');
+      if (/1\s+[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]/.test(txt)) return cachedMoveListEl;
+    }
+    cachedMoveListEl = null;
+
+    // Look for the most compact container containing the SAN move list ("1 c4 e5 2 d4 ...")
+    let bestEl = null;
+    let bestLen = Infinity;
+    for (const el of document.querySelectorAll('div, ol, ul, section')) {
+      if (el.id && el.id.startsWith('ep-')) continue;
+      if (el.closest && el.closest('#ep-v35-root')) continue;
+      const txt = (el.innerText || '').trim();
+      if (txt.length < 4 || txt.length > 4000) continue;
+      if (!/(?:^|\s)1\.?\s+(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/.test(txt)) continue;
+      if (txt.length < bestLen) {
+        bestLen = txt.length;
+        bestEl = el;
+      }
+    }
+    cachedMoveListEl = bestEl;
+    return bestEl;
+  }
+
   const TakeTakeTakeAdapter = {
     name: 'TakeTakeTake',
     getBoard() {
-      // Fast path: reuse cached element while it remains attached to DOM
       if (cachedBoard && cachedBoard.isConnected) return cachedBoard;
       cachedBoard = null;
 
-      let found = queryBoardInRoot(document);
-      if (!found) {
-        // Check open shadow roots once when searching for a board
-        const hosts = document.querySelectorAll('*');
-        for (const h of hosts) {
-          if (h.shadowRoot) {
-            found = queryBoardInRoot(h.shadowRoot);
-            if (found) break;
-          }
+      // Prefer TakeTakeTake's square canvas wrapper (matches exact 328x328 canvas geometry)
+      for (const c of document.querySelectorAll('canvas')) {
+        const r = c.getBoundingClientRect();
+        if (r.width >= 150 && r.height >= 150 && Math.abs(r.width - r.height) < 24) {
+          cachedBoard = c.parentElement || c;
+          return cachedBoard;
         }
       }
-      if (!found) {
-        // Check same-origin iframes once when searching for a board
-        for (const frame of document.querySelectorAll('iframe')) {
-          try {
-            if (frame.contentDocument) {
-              found = queryBoardInRoot(frame.contentDocument);
-              if (found) break;
-            }
-          } catch {}
-        }
-      }
-      if (found) cachedBoard = found;
-      return found;
+      const fallback = queryBoardInRoot(document);
+      if (fallback) cachedBoard = fallback;
+      return fallback;
     },
     isFlipped(board) {
+      // Manual Board ⇄ button always wins when user overrides
+      if (manualFlipOverride !== null) return manualFlipOverride;
       if (!board) return false;
+
+      // 1. DOM attribute/class check first
       if (board.classList.contains('flipped') || board.classList.contains('orientation-black')) return true;
-      const wrap = board.closest('[data-orientation], .cg-wrap, .board-layout-main');
+      const wrap = board.closest('[data-orientation], [data-perspective], .cg-wrap, .board-layout-main');
       if (wrap) {
         if (wrap.classList.contains('orientation-black') || wrap.classList.contains('flipped')) return true;
-        if ((wrap.getAttribute('data-orientation') || '').toLowerCase() === 'black') return true;
+        const ori = (wrap.getAttribute('data-orientation') || wrap.getAttribute('data-perspective') || '').toLowerCase();
+        if (ori === 'black') return true;
+        if (ori === 'white') return false;
+      }
+
+      // 2. Cached one-shot canvas luminance result
+      if (autoDetectedTttFlip !== null) return autoDetectedTttFlip;
+
+      // 3. One-shot brightness check on early moves (top 2 ranks vs bottom 2 ranks)
+      const ply = lastSanState ? lastSanState.plyCount : 0;
+      const canvas = board.tagName.toLowerCase() === 'canvas' ? board : board.querySelector('canvas');
+      if (canvas && ply <= 8) {
+        try {
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const w = canvas.width;
+          const h = canvas.height;
+          if (ctx && w >= 64 && h >= 64) {
+            const bandH = Math.floor(h * 0.25);
+            const topData = ctx.getImageData(0, 0, w, bandH).data;
+            const botData = ctx.getImageData(0, h - bandH, w, bandH).data;
+            const avgLum = data => {
+              let sum = 0;
+              let count = 0;
+              // Sample every 16th pixel for speed (<1ms)
+              for (let i = 0; i < data.length; i += 64) {
+                sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                count++;
+              }
+              return count ? sum / count : 0;
+            };
+            const side = Core.detectOrientationFromLuminance(avgLum(topData), avgLum(botData), 4);
+            if (side === 'b' || side === 'w') {
+              autoDetectedTttFlip = (side === 'b');
+              return autoDetectedTttFlip;
+            }
+          }
+        } catch {}
       }
       return false;
     },
@@ -443,48 +498,25 @@
       if (tag === 'wc-chess-board') return ChessComAdapter.getGrid(board);
       if (tag === 'cg-board') return LichessAdapter.getGrid(board);
 
-      const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
-      const rect = board.getBoundingClientRect();
-      const flipped = this.isFlipped(board);
-      const candidates = board.querySelectorAll('[data-piece], [data-testid*="piece" i], .piece, piece, img[alt]');
-
-      for (const el of candidates) {
-        const ch = pieceLetterFromClassOrData(el);
-        if (!ch) continue;
-        let fr = null;
-        const dataSq = el.getAttribute('data-square') ||
-                       el.closest('[data-square]')?.getAttribute('data-square');
-        if (dataSq) fr = squareToFileRank(dataSq);
-        if (!fr && el.classList) {
-          for (const c of el.classList) {
-            if (c.startsWith('square-')) { fr = squareToFileRank(c.slice(7)); break; }
-          }
+      // Replay SAN move list from DOM (TakeTakeTake uses <canvas> with no DOM piece nodes)
+      const mlEl = findTakeTakeTakeMoveListEl();
+      if (mlEl) {
+        const moves = Core.parseMoveListText(mlEl.innerText || '');
+        if (moves.length > 0) {
+          lastSanState = Core.replaySanMoves(moves);
+          return lastSanState.grid;
         }
-        if (!fr && rect.width >= 40 && rect.height >= 40) {
-          const er = el.getBoundingClientRect();
-          const cx = (er.left + er.width / 2) - rect.left;
-          const cy = (er.top + er.height / 2) - rect.top;
-          const col = Math.floor(cx / (rect.width / 8));
-          const rowFromTop = Math.floor(cy / (rect.height / 8));
-          if (col >= 0 && col < 8 && rowFromTop >= 0 && rowFromTop < 8) {
-            fr = {
-              f: flipped ? 7 - col : col,
-              r: flipped ? rowFromTop : 7 - rowFromTop
-            };
-          }
-        }
-        if (!fr) continue;
-        grid[7 - fr.r][fr.f] = ch;
       }
-      return validateGrid(grid);
+      // At move 0 (before first move on a live game canvas)
+      lastSanState = Core.replaySanMoves([]);
+      return board.querySelector('canvas') ? lastSanState.grid : null;
     },
-    detectTurnFromHighlights(board, grid) {
-      const tag = board.tagName.toLowerCase();
-      if (tag === 'wc-chess-board') return ChessComAdapter.detectTurnFromHighlights(board, grid);
-      if (tag === 'cg-board') return LichessAdapter.detectTurnFromHighlights(board, grid);
+    detectTurnFromHighlights() {
+      if (lastSanState) return lastSanState.side;
       return null;
     },
     detectActiveClockSide(pColor) {
+      if (lastSanState) return lastSanState.side;
       return ChessComAdapter.detectActiveClockSide(pColor) || LichessAdapter.detectActiveClockSide(pColor);
     }
   };
@@ -587,7 +619,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v353-style';
+  css.id = 'ep-v361-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1059,7 +1091,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.5.3 Analyze QoL Cards */
+    /* v3.6.1 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1417,7 +1449,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.5.3</span>
+          <span class="ep-ver">v3.6.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1485,8 +1517,8 @@
                 <div class="ep-pos-k">Move</div>
                 <div class="ep-pos-v" id="ep-pos-move">—</div>
               </div>
-              <div class="ep-pos-stat">
-                <div class="ep-pos-k">Board</div>
+              <div class="ep-pos-stat" id="ep-orient-btn" style="cursor:pointer;" title="Tap to flip arrow orientation">
+                <div class="ep-pos-k">Board ⇄</div>
                 <div class="ep-pos-v" id="ep-pos-orient">—</div>
               </div>
             </div>
@@ -1603,7 +1635,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.5.3</div>
+          <div class="ep-about-sec">EvalPulse v3.6.1</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1636,7 +1668,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.5.3</span>
+        <span>v3.6.1</span>
       </div>
     </aside>
   `;
@@ -1692,7 +1724,7 @@
       if (grid) {
         badge.classList.add('ok');
         dot.classList.add('you');
-        txt.textContent = `Board detected (${ADAPTER.name})`;
+        txt.textContent = SITE === 'taketaketake.com' && lastSanState ? `Move-list synced (${lastSanState.plyCount} ply)` : `Board detected (${ADAPTER.name})`;
       } else {
         badge.classList.add('warn');
         txt.textContent = `Board found, waiting for pieces…`;
@@ -2201,7 +2233,16 @@
       return;
     }
 
-    if (np === Core.START_PLACEMENT) {
+    if (SITE === 'taketaketake.com' && lastSanState) {
+      fenState = {
+        castling: { ...lastSanState.castling },
+        epSquare: lastSanState.epSquare,
+        halfMoveClock: lastSanState.halfMoveClock,
+        fullMoveNumber: lastSanState.fullMoveNumber
+      };
+      currentSide = lastSanState.side;
+      if (np === Core.START_PLACEMENT) { lastThreatMove = null; autoDetectedTttFlip = null; }
+    } else if (np === Core.START_PLACEMENT) {
       fenState = Core.createInitialFenState();
       currentSide = 'w';
       lastThreatMove = null;
@@ -2269,6 +2310,9 @@
       rBtn.classList.add('spin');
     }
     cachedBoard = null;
+    cachedMoveListEl = null;
+    lastSanState = null;
+    autoDetectedTttFlip = null;
     observedBoard = null;
     boardObserver?.disconnect();
     resizeObserver?.disconnect();
@@ -2414,6 +2458,16 @@
   $('ep-close-btn').onclick = () => setSidebarOpen(false);
   $('ep-scrim').onclick = () => setSidebarOpen(false);
   $('ep-reload-btn').onclick = () => resyncBoard();
+  $('ep-orient-btn').onclick = () => {
+    const curFlipped = playerColor === 'b';
+    manualFlipOverride = !curFlipped;
+    playerColor = manualFlipOverride ? 'b' : 'w';
+    lastArrowRenderKey = '';
+    if (lastCandidates.length > 0) {
+      renderAnalysis(lastCandidates, !searching);
+    }
+    if (prevGrid) updatePositionInfo(prevGrid, lastFen);
+  };
 
   $('ep-theme-btn').onclick = () => {
     settings.theme = root.classList.contains('ep-theme-light') ? 'dark' : 'light';

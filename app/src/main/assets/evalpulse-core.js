@@ -449,8 +449,287 @@
     return { white, black, diff, label };
   }
 
+
+  // =========================================================================
+  // Lightweight SAN Move-List Parser & Replay Engine (for canvas-based sites)
+  // =========================================================================
+  function createStartGrid() {
+    return [
+      ['r','n','b','q','k','b','n','r'],
+      ['p','p','p','p','p','p','p','p'],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      ['P','P','P','P','P','P','P','P'],
+      ['R','N','B','Q','K','B','N','R']
+    ];
+  }
+
+  function cloneGrid(grid) {
+    return grid.map(row => row.slice());
+  }
+
+  function pieceColor(pc) {
+    if (!pc) return null;
+    return pc === pc.toUpperCase() ? 'w' : 'b';
+  }
+
+  function isPathClear(grid, r1, f1, r2, f2) {
+    const dr = Math.sign(r2 - r1);
+    const df = Math.sign(f2 - f1);
+    let r = r1 + dr;
+    let f = f1 + df;
+    while (r !== r2 || f !== f2) {
+      if (grid[r][f] !== null) return false;
+      r += dr;
+      f += df;
+    }
+    return true;
+  }
+
+  function canPieceReach(grid, r1, f1, r2, f2, pc, epSquare) {
+    if (r1 === r2 && f1 === f2) return false;
+    const type = pc.toLowerCase();
+    const color = pieceColor(pc);
+    const target = grid[r2][f2];
+    if (target && pieceColor(target) === color) return false;
+
+    const dr = r2 - r1;
+    const df = f2 - f1;
+    const adr = Math.abs(dr);
+    const adf = Math.abs(df);
+
+    if (type === 'p') {
+      const dir = color === 'w' ? -1 : 1;
+      const startRow = color === 'w' ? 6 : 1;
+      // Forward non-capture
+      if (df === 0 && !target) {
+        if (dr === dir) return true;
+        if (r1 === startRow && dr === 2 * dir && !grid[r1 + dir][f1]) return true;
+      }
+      // Diagonal capture (including en passant)
+      if (adf === 1 && dr === dir) {
+        if (target && pieceColor(target) !== color) return true;
+        if (epSquare && epSquare !== '-') {
+          const ef = FILES[epSquare[0]];
+          const er = 8 - parseInt(epSquare[1], 10);
+          if (r2 === er && f2 === ef) return true;
+        }
+      }
+      return false;
+    }
+    if (type === 'n') return (adr === 2 && adf === 1) || (adr === 1 && adf === 2);
+    if (type === 'b') return adr === adf && isPathClear(grid, r1, f1, r2, f2);
+    if (type === 'r') return (dr === 0 || df === 0) && isPathClear(grid, r1, f1, r2, f2);
+    if (type === 'q') return (adr === adf || dr === 0 || df === 0) && isPathClear(grid, r1, f1, r2, f2);
+    if (type === 'k') return adr <= 1 && adf <= 1;
+    return false;
+  }
+
+  function isSquareAttacked(grid, tr, tf, byColor) {
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const pc = grid[r][f];
+        if (!pc || pieceColor(pc) !== byColor) continue;
+        const type = pc.toLowerCase();
+        if (type === 'p') {
+          const dir = byColor === 'w' ? -1 : 1;
+          if (r + dir === tr && Math.abs(f - tf) === 1) return true;
+        } else if (canPieceReach(grid, r, f, tr, tf, pc, '-')) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isKingInCheck(grid, color) {
+    const kChar = color === 'w' ? 'K' : 'k';
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        if (grid[r][f] === kChar) {
+          return isSquareAttacked(grid, r, f, color === 'w' ? 'b' : 'w');
+        }
+      }
+    }
+    return false;
+  }
+
+  function applySanMove(stateObj, rawSan) {
+    const san = String(rawSan || '').trim().replace(/[+#?!]+$/g, '');
+    if (!san) return false;
+    const { grid, side, castling, epSquare } = stateObj;
+    const opp = side === 'w' ? 'b' : 'w';
+
+    // Castling
+    if (/^(O-O-O|0-0-0)$/i.test(san)) {
+      const row = side === 'w' ? 7 : 0;
+      const right = side === 'w' ? castling.Q : castling.q;
+      if (!right) return false;
+      if (grid[row][4] !== (side === 'w' ? 'K' : 'k')) return false;
+      if (grid[row][0] !== (side === 'w' ? 'R' : 'r')) return false;
+      if (grid[row][1] || grid[row][2] || grid[row][3]) return false;
+      grid[row][4] = null; grid[row][0] = null;
+      grid[row][2] = side === 'w' ? 'K' : 'k';
+      grid[row][3] = side === 'w' ? 'R' : 'r';
+      if (side === 'w') { castling.K = false; castling.Q = false; }
+      else { castling.k = false; castling.q = false; }
+      stateObj.epSquare = '-';
+      stateObj.halfMoveClock += 1;
+      if (side === 'b') stateObj.fullMoveNumber += 1;
+      stateObj.side = opp;
+      return true;
+    }
+    if (/^(O-O|0-0)$/i.test(san)) {
+      const row = side === 'w' ? 7 : 0;
+      const right = side === 'w' ? castling.K : castling.k;
+      if (!right) return false;
+      if (grid[row][4] !== (side === 'w' ? 'K' : 'k')) return false;
+      if (grid[row][7] !== (side === 'w' ? 'R' : 'r')) return false;
+      if (grid[row][5] || grid[row][6]) return false;
+      grid[row][4] = null; grid[row][7] = null;
+      grid[row][6] = side === 'w' ? 'K' : 'k';
+      grid[row][5] = side === 'w' ? 'R' : 'r';
+      if (side === 'w') { castling.K = false; castling.Q = false; }
+      else { castling.k = false; castling.q = false; }
+      stateObj.epSquare = '-';
+      stateObj.halfMoveClock += 1;
+      if (side === 'b') stateObj.fullMoveNumber += 1;
+      stateObj.side = opp;
+      return true;
+    }
+
+    const m = san.match(/^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=([QRBN]))?$/);
+    if (!m) return false;
+
+    const pLetter = (m[1] || 'P').toLowerCase();
+    const disFile = m[2] ? FILES[m[2]] : -1;
+    const disRank = m[3] ? (8 - parseInt(m[3], 10)) : -1;
+    const toFile = FILES[m[4][0]];
+    const toRank = 8 - parseInt(m[4][1], 10);
+    const promoChar = m[5] ? (side === 'w' ? m[5].toUpperCase() : m[5].toLowerCase()) : null;
+    const wantChar = side === 'w' ? pLetter.toUpperCase() : pLetter;
+
+    let chosen = null;
+    for (let r = 0; r < 8; r++) {
+      if (disRank !== -1 && r !== disRank) continue;
+      for (let f = 0; f < 8; f++) {
+        if (disFile !== -1 && f !== disFile) continue;
+        if (grid[r][f] !== wantChar) continue;
+        if (!canPieceReach(grid, r, f, toRank, toFile, wantChar, epSquare)) continue;
+
+        // Verify move does not leave own king in check
+        const test = cloneGrid(grid);
+        const isEp = pLetter === 'p' && f !== toFile && !test[toRank][toFile];
+        test[toRank][toFile] = promoChar || wantChar;
+        test[r][f] = null;
+        if (isEp) test[r][toFile] = null;
+        if (!isKingInCheck(test, side)) {
+          chosen = { r, f, isEp };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+    if (!chosen) return false;
+
+    const wasCapture = Boolean(grid[toRank][toFile]) || chosen.isEp;
+    grid[toRank][toFile] = promoChar || wantChar;
+    grid[chosen.r][chosen.f] = null;
+    if (chosen.isEp) grid[chosen.r][toFile] = null;
+
+    // Update castling rights
+    if (grid[7][4] !== 'K') { castling.K = false; castling.Q = false; }
+    if (grid[7][7] !== 'R') castling.K = false;
+    if (grid[7][0] !== 'R') castling.Q = false;
+    if (grid[0][4] !== 'k') { castling.k = false; castling.q = false; }
+    if (grid[0][7] !== 'r') castling.k = false;
+    if (grid[0][0] !== 'r') castling.q = false;
+
+    // En passant square
+    if (pLetter === 'p' && Math.abs(toRank - chosen.r) === 2) {
+      const epR = (chosen.r + toRank) / 2;
+      stateObj.epSquare = FILE_CHARS[chosen.f] + String(8 - epR);
+    } else {
+      stateObj.epSquare = '-';
+    }
+
+    stateObj.halfMoveClock = (wasCapture || pLetter === 'p') ? 0 : (stateObj.halfMoveClock + 1);
+    if (side === 'b') stateObj.fullMoveNumber += 1;
+    stateObj.side = opp;
+    return true;
+  }
+
+  function parseMoveListText(text) {
+    if (typeof text !== 'string') return [];
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (!cleaned) return [];
+
+    // Prefer starting from the first "1 " or "1." move marker so surrounding UI labels are ignored
+    const startMatch = cleaned.match(/(?:^|\s)1\.?\s+(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/);
+    const slice = startMatch ? cleaned.slice(startMatch.index).trim() : cleaned;
+
+    const tokenRe = /^(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#?!]*$/;
+    const tokens = slice.split(' ');
+    const moves = [];
+    for (const raw of tokens) {
+      const t = raw.trim();
+      if (!t || /^\d+\.+$/.test(t) || /^\d+$/.test(t)) continue;
+      if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t)) break;
+      if (tokenRe.test(t)) {
+        moves.push(t);
+      } else if (moves.length >= 2) {
+        // Stop cleanly once trailing UI text begins
+        break;
+      }
+    }
+    return moves;
+  }
+
+  function replaySanMoves(sanMoves) {
+    const st = {
+      grid: createStartGrid(),
+      side: 'w',
+      castling: { K: true, Q: true, k: true, q: true },
+      epSquare: '-',
+      halfMoveClock: 0,
+      fullMoveNumber: 1
+    };
+    let applied = 0;
+    let lastSan = null;
+    if (Array.isArray(sanMoves)) {
+      for (const san of sanMoves) {
+        if (!applySanMove(st, san)) break;
+        applied++;
+        lastSan = san;
+      }
+    }
+    const fen = buildFen(st.grid, st.side, st);
+    return {
+      grid: st.grid,
+      side: st.side,
+      castling: st.castling,
+      epSquare: st.epSquare,
+      halfMoveClock: st.halfMoveClock,
+      fullMoveNumber: st.fullMoveNumber,
+      plyCount: applied,
+      lastMoveSan: lastSan,
+      fen
+    };
+  }
+
+  function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
+    if (!Number.isFinite(topAvg) || !Number.isFinite(bottomAvg)) return null;
+    const diff = bottomAvg - topAvg;
+    if (Math.abs(diff) < minDelta) return null;
+    // Brighter bottom ranks -> White at bottom (not flipped).
+    // Brighter top ranks -> White at top (flipped, playing Black).
+    return diff > 0 ? 'w' : 'b';
+  }
+
   const api = {
-    VERSION: '3.5.3',
+    VERSION: '3.6.1',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -469,7 +748,11 @@
     getPersonality,
     pickPersonalityMove,
     computeArrowCoords,
-    computeMaterialBalance
+    computeMaterialBalance,
+    createStartGrid,
+    parseMoveListText,
+    replaySanMoves,
+    detectOrientationFromLuminance
   };
 
   if (typeof module !== 'undefined' && module.exports) {
