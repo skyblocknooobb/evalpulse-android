@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.1 Core & Regression Tests');
+console.log('EvalPulse v3.6.2 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.1');
+  assert.strictEqual(Core.VERSION, '3.6.2');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -265,6 +265,15 @@ test('detectOrientationFromLuminance identifies White vs Black orientation', () 
   assert.strictEqual(Core.detectOrientationFromLuminance(90, 130, 4), 'w');
   assert.strictEqual(Core.detectOrientationFromLuminance(135, 92, 4), 'b');
   assert.strictEqual(Core.detectOrientationFromLuminance(100, 101, 4), null);
+});
+
+test('TakeTakeTake 3. Na3 move list parses as Black to move', () => {
+  const moves = Core.parseMoveListText('H LEVEL 12 Bot 1 d4 d5 2 c3 Nc6 3 Na3 haibaras H');
+  assert.deepStrictEqual(moves, ['d4', 'd5', 'c3', 'Nc6', 'Na3']);
+  const st = Core.replaySanMoves(moves);
+  assert.strictEqual(st.side, 'b');
+  assert.strictEqual(st.plyCount, 5);
+  assert.strictEqual(st.fen, 'r1bqkbnr/ppp1pppp/2n5/3p4/3P4/N1P5/PP2PPPP/R1BQKBNR b KQkq - 2 3');
 });
 
 if (process.exitCode) {

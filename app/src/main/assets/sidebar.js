@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV361Injected) return;
+  if (window.__epV362Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV361Injected = true;
+  window.__epV362Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -64,6 +64,7 @@
   let cachedMoveListEl = null;
   let manualFlipOverride = null;
   let autoDetectedTttFlip = null;
+  let lastTttOrientDebug = null;
   let lastSanState = null;
   let boardObserver = null;
   let resizeObserver = null;
@@ -402,7 +403,7 @@
   function findTakeTakeTakeMoveListEl() {
     if (cachedMoveListEl && cachedMoveListEl.isConnected) {
       const txt = (cachedMoveListEl.innerText || '');
-      if (/1\s+[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]/.test(txt)) return cachedMoveListEl;
+      if (/\b1\.?\s+(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/.test(txt)) return cachedMoveListEl;
     }
     cachedMoveListEl = null;
 
@@ -461,34 +462,74 @@
       if (autoDetectedTttFlip !== null) return autoDetectedTttFlip;
 
       // 3. One-shot brightness check on early moves (top 2 ranks vs bottom 2 ranks)
+      // Uses offscreen 64x64 drawImage first so WebGL & DPR-scaled canvases also work.
       const ply = lastSanState ? lastSanState.plyCount : 0;
       const canvas = board.tagName.toLowerCase() === 'canvas' ? board : board.querySelector('canvas');
-      if (canvas && ply <= 8) {
-        try {
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          const w = canvas.width;
-          const h = canvas.height;
-          if (ctx && w >= 64 && h >= 64) {
-            const bandH = Math.floor(h * 0.25);
-            const topData = ctx.getImageData(0, 0, w, bandH).data;
-            const botData = ctx.getImageData(0, h - bandH, w, bandH).data;
-            const avgLum = data => {
-              let sum = 0;
-              let count = 0;
-              // Sample every 16th pixel for speed (<1ms)
-              for (let i = 0; i < data.length; i += 64) {
-                sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-                count++;
-              }
-              return count ? sum / count : 0;
-            };
-            const side = Core.detectOrientationFromLuminance(avgLum(topData), avgLum(botData), 4);
-            if (side === 'b' || side === 'w') {
-              autoDetectedTttFlip = (side === 'b');
-              return autoDetectedTttFlip;
-            }
+      if (canvas && ply <= 12) {
+        const avgLum = data => {
+          let sum = 0;
+          let count = 0;
+          for (let i = 0; i < data.length; i += 16) {
+            sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            count++;
           }
-        } catch {}
+          return count ? sum / count : 0;
+        };
+        let topAvg = null;
+        let botAvg = null;
+        let method = 'none';
+        let errMsg = null;
+        // Method A: Offscreen 2D drawImage (supports WebGL & 2D canvases)
+        try {
+          const tmp = document.createElement('canvas');
+          tmp.width = 64;
+          tmp.height = 64;
+          const tctx = tmp.getContext('2d', { willReadFrequently: true });
+          if (tctx && canvas.width >= 32 && canvas.height >= 32) {
+            tctx.drawImage(canvas, 0, 0, 64, 64);
+            const topData = tctx.getImageData(0, 0, 64, 16).data;
+            const botData = tctx.getImageData(0, 48, 64, 16).data;
+            topAvg = avgLum(topData);
+            botAvg = avgLum(botData);
+            method = 'offscreen';
+          }
+        } catch (e) {
+          errMsg = String(e && e.message || e);
+        }
+        // Method B: Direct 2D canvas readback fallback
+        if (topAvg === null || Math.abs(botAvg - topAvg) < 1) {
+          try {
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            const w = canvas.width;
+            const h = canvas.height;
+            if (ctx && w >= 64 && h >= 64) {
+              const bandH = Math.floor(h * 0.25);
+              const topData = ctx.getImageData(0, 0, w, bandH).data;
+              const botData = ctx.getImageData(0, h - bandH, w, bandH).data;
+              topAvg = avgLum(topData);
+              botAvg = avgLum(botData);
+              method = 'direct2d';
+              errMsg = null;
+            }
+          } catch (e) {
+            errMsg = errMsg || String(e && e.message || e);
+          }
+        }
+        const side = (topAvg !== null && botAvg !== null)
+          ? Core.detectOrientationFromLuminance(topAvg, botAvg, 3)
+          : null;
+        lastTttOrientDebug = {
+          method,
+          ply,
+          topAvg: topAvg !== null ? Number(topAvg.toFixed(2)) : null,
+          botAvg: botAvg !== null ? Number(botAvg.toFixed(2)) : null,
+          side,
+          error: errMsg
+        };
+        if (side === 'b' || side === 'w') {
+          autoDetectedTttFlip = (side === 'b');
+          return autoDetectedTttFlip;
+        }
       }
       return false;
     },
@@ -548,6 +589,14 @@
       pieceSample: []
     };
 
+    if (SITE === 'taketaketake.com') {
+      report.tttOrient = {
+        playerColor,
+        manualFlipOverride,
+        autoDetectedTttFlip,
+        probe: lastTttOrientDebug
+      };
+    }
     const match = ADAPTER.getBoard();
     if (match) {
       report.adapterMatch = {
@@ -619,7 +668,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v361-style';
+  css.id = 'ep-v362-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -963,6 +1012,29 @@
     .ep-reload-btn:hover { background: var(--ep-card-hover); border-color: var(--ep-border-strong); }
     .ep-reload-btn:active { transform: scale(0.92); }
     .ep-reload-btn.spin svg { animation: epSpin 0.45s ease; }
+    .ep-flip-btn {
+      height: 36px;
+      padding: 0 9px;
+      flex-shrink: 0;
+      border-radius: 9px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--ep-cyan);
+      font-family: var(--ep-mono);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .ep-flip-btn:active { transform: scale(0.92); }
+    #ep-orient-btn {
+      border-color: rgba(56, 189, 248, 0.4) !important;
+      background: rgba(56, 189, 248, 0.10) !important;
+    }
+    #ep-orient-btn .ep-pos-k { color: var(--ep-cyan); }
     @keyframes epSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
     .ep-turn-badge {
@@ -1091,7 +1163,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.6.1 Analyze QoL Cards */
+    /* v3.6.2 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1449,7 +1521,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.6.1</span>
+          <span class="ep-ver">v3.6.2</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1478,6 +1550,7 @@
           <div class="ep-action-row">
             <button type="button" class="ep-cta" id="ep-start">${ICON_PLAY}<span>Start Analysis</span></button>
             <button type="button" class="ep-reload-btn" id="ep-reload-btn" title="Re-sync / reload board" aria-label="Re-sync board">${ICON_RELOAD}</button>
+            <button type="button" class="ep-flip-btn" id="ep-header-flip-btn" title="Flip board orientation (White / Black)" aria-label="Flip board orientation">⇄</button>
             <div class="ep-turn-badge" id="ep-turn">
               <span class="ep-dot" id="ep-turn-dot"></span>
               <span id="ep-turn-txt">Idle</span>
@@ -1635,7 +1708,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.6.1</div>
+          <div class="ep-about-sec">EvalPulse v3.6.2</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1668,7 +1741,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.6.1</span>
+        <span>v3.6.2</span>
       </div>
     </aside>
   `;
@@ -2218,6 +2291,12 @@
     const ng = ADAPTER.getGrid(board);
     if (!ng) return;
     const np = Core.gridToPlacement(ng);
+    if (SITE === 'taketaketake.com' && manualFlipOverride === null && autoDetectedTttFlip === null) {
+      const recheckColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
+      if (recheckColor !== playerColor) {
+        playerColor = recheckColor;
+      }
+    }
 
     if (!force && !orientationChanged && np === lastPlacement) {
       const clkSide = ADAPTER.detectActiveClockSide(playerColor);
@@ -2458,16 +2537,21 @@
   $('ep-close-btn').onclick = () => setSidebarOpen(false);
   $('ep-scrim').onclick = () => setSidebarOpen(false);
   $('ep-reload-btn').onclick = () => resyncBoard();
-  $('ep-orient-btn').onclick = () => {
+  function flipBoardOrientation() {
     const curFlipped = playerColor === 'b';
     manualFlipOverride = !curFlipped;
     playerColor = manualFlipOverride ? 'b' : 'w';
     lastArrowRenderKey = '';
+    updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
     if (lastCandidates.length > 0) {
       renderAnalysis(lastCandidates, !searching);
     }
     if (prevGrid) updatePositionInfo(prevGrid, lastFen);
-  };
+    showToast(`Arrows oriented for ${playerColor === 'w' ? 'White' : 'Black'}`);
+  }
+  $('ep-orient-btn').onclick = flipBoardOrientation;
+  const hdrFlipBtn = $('ep-header-flip-btn');
+  if (hdrFlipBtn) hdrFlipBtn.onclick = flipBoardOrientation;
 
   $('ep-theme-btn').onclick = () => {
     settings.theme = root.classList.contains('ep-theme-light') ? 'dark' : 'light';
