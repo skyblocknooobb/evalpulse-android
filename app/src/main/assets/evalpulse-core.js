@@ -719,6 +719,131 @@
     };
   }
 
+
+  // Compact offline ECO opening book (longest exact SAN prefix match)
+  const OPENING_BOOK = [
+    ['e4', "King's Pawn Opening"],
+    ['e4 e5', 'Open Game'],
+    ['e4 e5 Nf3', "King's Knight Opening"],
+    ['e4 e5 Nf3 Nc6', "King's Knight · Two-Knight Setup"],
+    ['e4 e5 Nf3 Nc6 Bb5', 'Ruy Lopez'],
+    ['e4 e5 Nf3 Nc6 Bb5 a6', 'Ruy Lopez · Morphy Defense'],
+    ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6', 'Ruy Lopez · Morphy Defense'],
+    ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O', 'Ruy Lopez · Closed'],
+    ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6', 'Ruy Lopez · Exchange Variation'],
+    ['e4 e5 Nf3 Nc6 Bb5 Nf6', 'Ruy Lopez · Berlin Defense'],
+    ['e4 e5 Nf3 Nc6 Bc4', 'Italian Game'],
+    ['e4 e5 Nf3 Nc6 Bc4 Bc5', 'Giuoco Piano'],
+    ['e4 e5 Nf3 Nc6 Bc4 Bc5 c3', 'Italian Game · Giuoco Piano'],
+    ['e4 e5 Nf3 Nc6 Bc4 Bc5 d3', 'Italian Game · Giuoco Pianissimo'],
+    ['e4 e5 Nf3 Nc6 Bc4 Nf6', 'Two Knights Defense'],
+    ['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5', 'Two Knights · Fried Liver Setup'],
+    ['e4 e5 Nf3 Nc6 d4', 'Scotch Game'],
+    ['e4 e5 Nf3 Nc6 d4 exd4 Nxd4', 'Scotch Game'],
+    ['e4 e5 Nf3 Nc6 Nc3', 'Three Knights Opening'],
+    ['e4 e5 Nf3 Nc6 Nc3 Nf6', 'Four Knights Game'],
+    ['e4 e5 Nf3 Nf6', 'Petrov Defense'],
+    ['e4 e5 Nf3 d6', 'Philidor Defense'],
+    ['e4 e5 Nf3 f5', 'Latvian Gambit'],
+    ['e4 e5 Bc4', "Bishop's Opening"],
+    ['e4 e5 Nc3', 'Vienna Game'],
+    ['e4 e5 f4', "King's Gambit"],
+    ['e4 e5 d4', 'Center Game'],
+    ['e4 c5', 'Sicilian Defense'],
+    ['e4 c5 Nf3', 'Sicilian Defense · Open Setup'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3', 'Sicilian Defense · Open'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6', 'Sicilian Defense · Najdorf'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6', 'Sicilian Defense · Dragon'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6', 'Sicilian Defense · Classical'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6', 'Sicilian Defense · Scheveningen'],
+    ['e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 e5', 'Sicilian Defense · Sveshnikov'],
+    ['e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6', 'Sicilian Defense · Accelerated Dragon'],
+    ['e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6', 'Sicilian Defense · Kan'],
+    ['e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6', 'Sicilian Defense · Taimanov'],
+    ['e4 c5 Nc3', 'Sicilian Defense · Closed'],
+    ['e4 c5 c3', 'Sicilian Defense · Alapin'],
+    ['e4 c5 d4 cxd4 c3', 'Sicilian Defense · Smith-Morra Gambit'],
+    ['e4 e6', 'French Defense'],
+    ['e4 e6 d4 d5', 'French Defense'],
+    ['e4 e6 d4 d5 Nc3', 'French Defense · Paulsen'],
+    ['e4 e6 d4 d5 Nc3 Bb4', 'French Defense · Winawer'],
+    ['e4 e6 d4 d5 Nd2', 'French Defense · Tarrasch'],
+    ['e4 e6 d4 d5 e5', 'French Defense · Advance'],
+    ['e4 e6 d4 d5 exd5 exd5', 'French Defense · Exchange'],
+    ['e4 c6', 'Caro-Kann Defense'],
+    ['e4 c6 d4 d5', 'Caro-Kann Defense'],
+    ['e4 c6 d4 d5 Nc3', 'Caro-Kann Defense · Classical'],
+    ['e4 c6 d4 d5 e5', 'Caro-Kann Defense · Advance'],
+    ['e4 c6 d4 d5 exd5 cxd5', 'Caro-Kann Defense · Exchange'],
+    ['e4 d5', 'Scandinavian Defense'],
+    ['e4 d5 exd5 Qxd5', 'Scandinavian Defense · Main Line'],
+    ['e4 d6', 'Pirc Defense'],
+    ['e4 d6 d4 Nf6 Nc3 g6', 'Pirc Defense · Main Line'],
+    ['e4 g6', 'Modern Defense'],
+    ['e4 Nf6', 'Alekhine Defense'],
+    ['e4 b6', "Owen's Defense"],
+    ['d4', "Queen's Pawn Opening"],
+    ['d4 d5', 'Closed Game'],
+    ['d4 d5 c4', "Queen's Gambit"],
+    ['d4 d5 c4 e6', "Queen's Gambit Declined"],
+    ['d4 d5 c4 dxc4', "Queen's Gambit Accepted"],
+    ['d4 d5 c4 c6', 'Slav Defense'],
+    ['d4 d5 c4 c6 Nf3 Nf6 Nc3 e6', 'Semi-Slav Defense'],
+    ['d4 d5 Nf3', "Queen's Pawn · Zukertort Setup"],
+    ['d4 d5 Bf4', 'London System'],
+    ['d4 d5 Nf3 Nf6 Bf4', 'London System'],
+    ['d4 d5 Nc3 Nf6 Bf4', 'Jobava London System'],
+    ['d4 d5 e3', 'Colle System'],
+    ['d4 d5 c3', "Queen's Pawn · Saragossa Setup"],
+    ['d4 Nf6', 'Indian Game'],
+    ['d4 Nf6 c4', 'Indian Game · c4'],
+    ['d4 Nf6 c4 e6', 'Indian Game · East/West'],
+    ['d4 Nf6 c4 e6 Nc3 Bb4', 'Nimzo-Indian Defense'],
+    ['d4 Nf6 c4 e6 Nf3 b6', "Queen's Indian Defense"],
+    ['d4 Nf6 c4 e6 g3', 'Catalan Opening'],
+    ['d4 Nf6 c4 g6', "King's Indian / Grünfeld"],
+    ['d4 Nf6 c4 g6 Nc3 Bg7', "King's Indian Defense"],
+    ['d4 Nf6 c4 g6 Nc3 d5', 'Grünfeld Defense'],
+    ['d4 Nf6 c4 c5', 'Benoni Defense'],
+    ['d4 Nf6 c4 c5 d5 b5', 'Benko Gambit'],
+    ['d4 Nf6 Bf4', 'London System'],
+    ['d4 f5', 'Dutch Defense'],
+    ['d4 e6', 'Horwitz Defense'],
+    ['c4', 'English Opening'],
+    ['c4 e5', 'English Opening · Reversed Sicilian'],
+    ['c4 c5', 'English Opening · Symmetrical'],
+    ['c4 Nf6', 'English Opening · Anglo-Indian'],
+    ['Nf3', 'Réti Opening'],
+    ['Nf3 d5', 'Réti Opening'],
+    ['Nf3 Nf6', 'Réti Opening'],
+    ['Nf3 d5 c4', 'Réti Gambit'],
+    ['g3', "King's Indian Attack / Benko"],
+    ['f4', "Bird's Opening"],
+    ['b3', 'Nimzo-Larsen Attack'],
+    ['b4', 'Polish (Orangutan) Opening'],
+    ['e3', "Van't Kruijs Opening"],
+    ['Nc3', 'Dunst Opening']
+  ];
+
+  const OPENING_MAP = new Map(OPENING_BOOK);
+
+  function normalizeSanToken(tok) {
+    return String(tok || '').trim().replace(/[+#!?]+$/g, '');
+  }
+
+  function detectOpeningName(moves) {
+    if (!Array.isArray(moves) || moves.length === 0) return null;
+    const clean = moves.slice(0, 12).map(normalizeSanToken).filter(Boolean);
+    let best = null;
+    let key = '';
+    for (let i = 0; i < clean.length; i++) {
+      key = i === 0 ? clean[i] : `${key} ${clean[i]}`;
+      const match = OPENING_MAP.get(key);
+      if (match) best = match;
+    }
+    return best;
+  }
+
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
     if (!Number.isFinite(topAvg) || !Number.isFinite(bottomAvg)) return null;
     const diff = bottomAvg - topAvg;
@@ -729,7 +854,7 @@
   }
 
   const api = {
-    VERSION: '3.6.2',
+    VERSION: '3.6.3',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -752,7 +877,8 @@
     createStartGrid,
     parseMoveListText,
     replaySanMoves,
-    detectOrientationFromLuminance
+    detectOrientationFromLuminance,
+    detectOpeningName
   };
 
   if (typeof module !== 'undefined' && module.exports) {

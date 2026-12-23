@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.2 Core & Regression Tests');
+console.log('EvalPulse v3.6.3 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.2');
+  assert.strictEqual(Core.VERSION, '3.6.3');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -274,6 +274,27 @@ test('TakeTakeTake 3. Na3 move list parses as Black to move', () => {
   assert.strictEqual(st.side, 'b');
   assert.strictEqual(st.plyCount, 5);
   assert.strictEqual(st.fen, 'r1bqkbnr/ppp1pppp/2n5/3p4/3P4/N1P5/PP2PPPP/R1BQKBNR b KQkq - 2 3');
+});
+
+
+test('detectOpeningName matches exact longest SAN prefix and strips annotations', () => {
+  assert.strictEqual(
+    Core.detectOpeningName(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']),
+    'Sicilian Defense · Najdorf'
+  );
+  assert.strictEqual(
+    Core.detectOpeningName(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5+', 'a6', 'Ba4', 'Nf6', 'O-O']),
+    'Ruy Lopez · Closed'
+  );
+  assert.strictEqual(
+    Core.detectOpeningName(['d4', 'd5', 'c3', 'Nc6', 'Na3']),
+    "Queen's Pawn · Saragossa Setup"
+  );
+  assert.strictEqual(
+    Core.detectOpeningName(['c4', 'e5', 'd4', 'exd4']),
+    'English Opening · Reversed Sicilian'
+  );
+  assert.strictEqual(Core.detectOpeningName([]), null);
 });
 
 if (process.exitCode) {

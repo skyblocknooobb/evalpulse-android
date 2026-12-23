@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV362Injected) return;
+  if (window.__epV363Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV362Injected = true;
+  window.__epV363Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -63,6 +63,19 @@
   let cachedBoard = null;
   let cachedMoveListEl = null;
   let manualFlipOverride = null;
+  let manualFlipGameKey = '';
+  let lastOpeningName = '';
+
+  function getActiveManualFlip() {
+    if (manualFlipOverride === null) return null;
+    if (manualFlipGameKey && window.location.pathname !== manualFlipGameKey) {
+      manualFlipOverride = null;
+      manualFlipGameKey = '';
+      autoDetectedTttFlip = null;
+      return null;
+    }
+    return manualFlipOverride;
+  }
   let autoDetectedTttFlip = null;
   let lastTttOrientDebug = null;
   let lastSanState = null;
@@ -445,7 +458,8 @@
     },
     isFlipped(board) {
       // Manual Board ⇄ button always wins when user overrides
-      if (manualFlipOverride !== null) return manualFlipOverride;
+      const mFlip = getActiveManualFlip();
+      if (mFlip !== null) return mFlip;
       if (!board) return false;
 
       // 1. DOM attribute/class check first
@@ -590,11 +604,43 @@
     };
 
     if (SITE === 'taketaketake.com') {
+      let fiberHint = null;
+      try {
+        const probeEl = ADAPTER.getBoard();
+        const nodes = [];
+        if (probeEl) {
+          nodes.push(probeEl);
+          const cv = probeEl.querySelector && probeEl.querySelector('canvas');
+          if (cv) nodes.push(cv);
+          if (probeEl.parentElement) nodes.push(probeEl.parentElement);
+        }
+        const hits = [];
+        for (const el of nodes) {
+          for (const k of Object.keys(el)) {
+            if (k.startsWith('__reactProps$') || k.startsWith('__reactFiber$')) {
+              const obj = el[k];
+              if (!obj || typeof obj !== 'object') continue;
+              const src = k.startsWith('__reactFiber$') ? (obj.memoizedProps || {}) : obj;
+              for (const prop of Object.keys(src)) {
+                if (/orient|flip|color|side|perspect/i.test(prop)) {
+                  const val = src[prop];
+                  if (typeof val === 'string' || typeof val === 'boolean' || typeof val === 'number') {
+                    hits.push(`${prop}=${String(val).slice(0, 24)}`);
+                  }
+                }
+              }
+            }
+          }
+        }
+        fiberHint = hits.slice(0, 8);
+      } catch {}
       report.tttOrient = {
         playerColor,
-        manualFlipOverride,
+        manualFlipOverride: getActiveManualFlip(),
+        manualFlipGameKey,
         autoDetectedTttFlip,
-        probe: lastTttOrientDebug
+        probe: lastTttOrientDebug,
+        fiberHint
       };
     }
     const match = ADAPTER.getBoard();
@@ -668,7 +714,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v362-style';
+  css.id = 'ep-v363-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1163,7 +1209,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.6.2 Analyze QoL Cards */
+    /* v3.6.3 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1521,7 +1567,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.6.2</span>
+          <span class="ep-ver">v3.6.3</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1594,6 +1640,10 @@
                 <div class="ep-pos-k">Board ⇄</div>
                 <div class="ep-pos-v" id="ep-pos-orient">—</div>
               </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--ep-muted);margin-bottom:4px;">
+              <span style="flex-shrink:0;">Opening</span>
+              <strong id="ep-opening-txt" style="color:var(--ep-cyan);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</strong>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ep-muted);">
               <span>Material</span>
@@ -1708,7 +1758,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.6.2</div>
+          <div class="ep-about-sec">EvalPulse v3.6.3</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1741,7 +1791,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.6.2</span>
+        <span>v3.6.3</span>
       </div>
     </aside>
   `;
@@ -1864,6 +1914,23 @@
     if (moveEl) moveEl.textContent = grid ? `#${fenState.fullMoveNumber}` : '—';
     if (orientEl) orientEl.textContent = grid ? (playerColor === 'w' ? 'White' : 'Black') : '—';
     if (fenEl) fenEl.textContent = fen || 'No FEN yet';
+    const openEl = $('ep-opening-txt');
+    if (openEl && Core.detectOpeningName) {
+      let detected = null;
+      if (SITE === 'taketaketake.com') {
+        const mlEl = findTakeTakeTakeMoveListEl();
+        if (mlEl) detected = Core.detectOpeningName(Core.parseMoveListText(mlEl.innerText || ''));
+      } else if (SITE === 'chess.com') {
+        const mvEl = document.querySelector('wc-simple-move-list, .move-list-wrapper, vertical-move-list');
+        if (mvEl) detected = Core.detectOpeningName(Core.parseMoveListText(mvEl.innerText || ''));
+      } else if (SITE === 'lichess.org') {
+        const mvEl = document.querySelector('l4x, .moves');
+        if (mvEl) detected = Core.detectOpeningName(Core.parseMoveListText(mvEl.innerText || ''));
+      }
+      if (detected) lastOpeningName = detected;
+      else if (fen && fen.startsWith(Core.START_PLACEMENT)) lastOpeningName = '';
+      openEl.textContent = lastOpeningName || '—';
+    }
     if (grid && Core.computeMaterialBalance) {
       const m = Core.computeMaterialBalance(grid);
       if (matLbl) matLbl.textContent = m.label;
@@ -2291,7 +2358,7 @@
     const ng = ADAPTER.getGrid(board);
     if (!ng) return;
     const np = Core.gridToPlacement(ng);
-    if (SITE === 'taketaketake.com' && manualFlipOverride === null && autoDetectedTttFlip === null) {
+    if (SITE === 'taketaketake.com' && getActiveManualFlip() === null && autoDetectedTttFlip === null) {
       const recheckColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
       if (recheckColor !== playerColor) {
         playerColor = recheckColor;
@@ -2540,6 +2607,7 @@
   function flipBoardOrientation() {
     const curFlipped = playerColor === 'b';
     manualFlipOverride = !curFlipped;
+    manualFlipGameKey = window.location.pathname;
     playerColor = manualFlipOverride ? 'b' : 'w';
     lastArrowRenderKey = '';
     updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');

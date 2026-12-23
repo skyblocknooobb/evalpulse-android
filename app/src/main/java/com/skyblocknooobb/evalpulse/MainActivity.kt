@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.6.2"
+        private const val APP_VERSION = "3.6.3"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 
@@ -158,6 +158,29 @@ class MainActivity : AppCompatActivity() {
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 return request.url.scheme != "https"
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (url != null && url.contains("taketaketake.com", ignoreCase = true)) {
+                    // Force preserveDrawingBuffer: true on WebGL contexts so canvas brightness orientation probes
+                    // read actual rendered pieces instead of cleared 0/0 buffers.
+                    val glPatch = """
+                        (function() {
+                          if (window.__epWebGlPreserved) return;
+                          window.__epWebGlPreserved = true;
+                          const orig = HTMLCanvasElement.prototype.getContext;
+                          HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+                            if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+                              const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+                              return orig.call(this, type, merged);
+                            }
+                            return orig.apply(this, arguments);
+                          };
+                        })();
+                    """.trimIndent()
+                    view?.evaluateJavascript(glPatch, null)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
