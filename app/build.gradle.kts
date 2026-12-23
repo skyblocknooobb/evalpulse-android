@@ -11,8 +11,8 @@ android {
         applicationId = "com.skyblocknooobb.evalpulse"
         minSdk = 26
         targetSdk = 34
-        versionCode = 42
-        versionName = "3.6.3"
+        versionCode = 44
+        versionName = "3.6.5"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -60,4 +60,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.webkit:webkit:1.11.0")
 }

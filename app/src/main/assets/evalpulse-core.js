@@ -137,7 +137,8 @@
       showEngineLine: src.showEngineLine !== undefined ? Boolean(src.showEngineLine) : true,
       showPillReadout: src.showPillReadout !== undefined ? Boolean(src.showPillReadout) : true,
       pillTopPct: clampInt(src.pillTopPct, 12, 86, 50),
-      autoStart: Boolean(src.autoStart)
+      autoStart: Boolean(src.autoStart),
+      sitePrefs: sanitizeSitePrefs(src.sitePrefs)
     };
   }
 
@@ -844,6 +845,60 @@
     return best;
   }
 
+
+  function openingStyleBlurb(name) {
+    if (!name) return '';
+    const n = String(name);
+    if (n.includes('Najdorf') || n.includes('Dragon') || n.includes('Sveshnikov') || n.includes('Benko') || n.includes("King's Gambit")) return 'Sharp, tactical counterplay';
+    if (n.includes('Sicilian')) return 'Asymmetric, fighting game';
+    if (n.includes('London') || n.includes('Colle') || n.includes('Slav')) return 'Solid, systematic structure';
+    if (n.includes('Ruy Lopez')) return 'Deep classical strategy';
+    if (n.includes('Italian') || n.includes('Scotch') || n.includes('Two Knights')) return 'Rapid central development';
+    if (n.includes('French') || n.includes('Caro-Kann')) return 'Resilient pawn structure';
+    if (n.includes("King's Indian") || n.includes('Grünfeld') || n.includes('Benoni')) return 'Dynamic counterattacking setup';
+    if (n.includes("Queen's Gambit")) return 'Classical space advantage';
+    if (n.includes('Nimzo-Indian') || n.includes('Catalan')) return 'Flexible positional pressure';
+    if (n.includes('English') || n.includes('Réti')) return 'Hypermodern flank control';
+    if (n.includes('Scandinavian') || n.includes('Pirc') || n.includes('Modern') || n.includes('Alekhine')) return 'Unbalancing hypermodern play';
+    return 'Standard opening line';
+  }
+
+  function detectOpeningInfo(moves) {
+    const name = detectOpeningName(moves);
+    if (!name) return null;
+    return { name, style: openingStyleBlurb(name) };
+  }
+
+
+  function sanitizeSitePrefs(rawPrefs) {
+    const out = {};
+    if (!rawPrefs || typeof rawPrefs !== 'object') return out;
+    for (const host of ['chess.com', 'lichess.org', 'taketaketake.com']) {
+      const entry = rawPrefs[host];
+      if (!entry || typeof entry !== 'object') continue;
+      const pillTopPct = Number(entry.pillTopPct);
+      const arrowOpacity = Number(entry.arrowOpacity);
+      out[host] = {
+        pillTopPct: Number.isFinite(pillTopPct) ? Math.max(12, Math.min(86, pillTopPct)) : undefined,
+        arrowOpacity: Number.isFinite(arrowOpacity) ? Math.max(0.3, Math.min(1, arrowOpacity)) : undefined
+      };
+    }
+    return out;
+  }
+
+  function computeAltArrowOpacity(topCp, altCp, topMate, altMate) {
+    if (topMate !== null && topMate !== undefined && (altMate === null || altMate === undefined)) {
+      return 0.30;
+    }
+    if (!Number.isFinite(topCp) || !Number.isFinite(altCp)) return 0.65;
+    const gap = Math.abs(topCp - altCp);
+    if (gap <= 15) return 0.85;
+    if (gap >= 250) return 0.28;
+    // Linear fade from 0.85 at 15cp gap down to 0.28 at 250cp gap
+    const t = (gap - 15) / (250 - 15);
+    return Number((0.85 - t * (0.85 - 0.28)).toFixed(2));
+  }
+
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
     if (!Number.isFinite(topAvg) || !Number.isFinite(bottomAvg)) return null;
     const diff = bottomAvg - topAvg;
@@ -854,7 +909,7 @@
   }
 
   const api = {
-    VERSION: '3.6.3',
+    VERSION: '3.6.5',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -878,7 +933,10 @@
     parseMoveListText,
     replaySanMoves,
     detectOrientationFromLuminance,
-    detectOpeningName
+    detectOpeningName,
+    detectOpeningInfo,
+    computeAltArrowOpacity,
+    sanitizeSitePrefs
   };
 
   if (typeof module !== 'undefined' && module.exports) {

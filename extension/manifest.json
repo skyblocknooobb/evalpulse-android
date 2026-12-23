@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "EvalPulse Chess Overlay",
+  "version": "3.6.5",
+  "description": "Free, open-source, offline-first Stockfish chess analysis overlay for Chess.com, Lichess, and TakeTakeTake.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.chess.com/*",
+    "https://*.lichess.org/*",
+    "https://*.taketaketake.com/*"
+  ],
+  "action": {
+    "default_title": "EvalPulse",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.taketaketake.com/*"
+      ],
+      "js": [
+        "webgl-preserve.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.chess.com/*",
+        "https://*.lichess.org/*",
+        "https://*.taketaketake.com/*"
+      ],
+      "js": [
+        "stockfish-bridge.js",
+        "evalpulse-core.js",
+        "sidebar.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "stockfish/*"
+      ],
+      "matches": [
+        "https://*.chess.com/*",
+        "https://*.lichess.org/*",
+        "https://*.taketaketake.com/*"
+      ]
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "evalpulse@skyblocknooobb.local",
+      "strict_min_version": "109.0"
+    }
+  }
+}

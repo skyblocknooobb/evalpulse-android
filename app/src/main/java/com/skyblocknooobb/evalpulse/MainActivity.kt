@@ -16,6 +16,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -35,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.6.3"
+        private const val APP_VERSION = "3.6.5"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 
@@ -152,8 +154,39 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
         settings.cacheMode = WebSettings.LOAD_DEFAULT
+        settings.setSupportZoom(false)
+        settings.builtInZoomControls = false
+        settings.displayZoomControls = false
+        overScrollMode = View.OVER_SCROLL_NEVER
         settings.userAgentString = settings.userAgentString.replace("; wv", "")
         addJavascriptInterface(StockfishBridge(index), "NativeStockfish")
+
+        // True race-free document_start script for TakeTakeTake WebGL preserveDrawingBuffer
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val glStartPatch = """
+                (function() {
+                  if (window.__epWebGlPreserved) return;
+                  window.__epWebGlPreserved = true;
+                  const orig = HTMLCanvasElement.prototype.getContext;
+                  HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+                    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+                      const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+                      return orig.call(this, type, merged);
+                    }
+                    return orig.apply(this, arguments);
+                  };
+                })();
+            """.trimIndent()
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    this,
+                    glStartPatch,
+                    setOf("https://taketaketake.com", "https://*.taketaketake.com")
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "addDocumentStartJavaScript fallback to onPageStarted", e)
+            }
+        }
 
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -534,6 +567,13 @@ class MainActivity : AppCompatActivity() {
             if (tabIndex != currentTab) return
             stopCurrentEngine()
         }
+    }
+
+    override fun onPause() {
+        if (sfStarted.get()) {
+            stopCurrentEngine()
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {

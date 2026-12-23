@@ -100,3 +100,29 @@ jobs:
         with:
           name: EvalPulse-v${{ steps.version.outputs.name }}-${{ env.IS_SIGNED }}
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Package Browser Extension (PC / Firefox)
+        run: |
+          rm -rf dist_ext
+          mkdir -p dist_ext/stockfish
+          cp -r extension/. dist_ext/
+          cp app/src/main/assets/evalpulse-core.js dist_ext/evalpulse-core.js
+          cp app/src/main/assets/sidebar.js dist_ext/sidebar.js
+          if npm pack stockfish@16.0.0 --pack-destination /tmp/sf_pkg >/dev/null 2>&1; then
+            mkdir -p /tmp/sf_extract
+            tar -xzf /tmp/sf_pkg/stockfish-*.tgz -C /tmp/sf_extract
+            SF_JS=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.js' -o -name 'stockfish.js' | head -n 1)
+            SF_WASM=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.wasm' -o -name 'stockfish.wasm' | head -n 1)
+            if [ -n "$SF_JS" ]; then cp "$SF_JS" dist_ext/stockfish/stockfish.js; fi
+            if [ -n "$SF_WASM" ]; then cp "$SF_WASM" dist_ext/stockfish/stockfish.wasm; fi
+            rm -rf /tmp/sf_pkg /tmp/sf_extract
+          else
+            echo "::warning::Could not fetch Stockfish WASM tarball from npm; extension zip packaged without worker binary."
+          fi
+          (cd dist_ext && zip -rq ../EvalPulse-v${{ steps.version.outputs.name }}-extension.zip .)
+
+      - name: Upload Browser Extension Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EvalPulse-v${{ steps.version.outputs.name }}-extension
+          path: EvalPulse-v${{ steps.version.outputs.name }}-extension.zip

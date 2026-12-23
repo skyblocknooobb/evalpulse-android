@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>EvalPulse</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 250px;
+      padding: 14px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .brand { font-weight: 800; font-size: 15px; color: #38bdf8; }
+    .ver {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: #38bdf8;
+    }
+    .site {
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .btn {
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      margin-bottom: 6px;
+    }
+    .btn-primary { background: #38bdf8; color: #082f49; }
+    .btn-sec {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .foot { font-size: 10px; color: #64748b; text-align: center; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <span class="brand">EvalPulse</span>
+    <span class="ver">v3.6.5</span>
+  </div>
+  <div class="site" id="site-lbl">Checking active tab…</div>
+  <button type="button" class="btn btn-primary" id="btn-toggle-sidebar">Toggle Sidebar</button>
+  <button type="button" class="btn btn-sec" id="btn-toggle-analysis">Start / Stop Analysis</button>
+  <div class="foot">Free · Open Source · Local Stockfish</div>
+  <script src="popup.js"></script>
+</body>
+</html>

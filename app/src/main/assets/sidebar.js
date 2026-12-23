@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV363Injected) return;
+  if (window.__epV365Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV363Injected = true;
+  window.__epV365Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -65,6 +65,9 @@
   let manualFlipOverride = null;
   let manualFlipGameKey = '';
   let lastOpeningName = '';
+  let lastOpeningStyle = '';
+  let lastMoveListRaw = '';
+  let lastParsedMoves = [];
 
   function getActiveManualFlip() {
     if (manualFlipOverride === null) return null;
@@ -106,6 +109,9 @@
         showEngineLine: settings.showEngineLine,
         showPillReadout: settings.showPillReadout,
         pillTopPct: settings.pillTopPct,
+        sitePrefs: Object.assign({}, settings.sitePrefs || {}, {
+          [SITE]: Object.assign({}, (settings.sitePrefs && settings.sitePrefs[SITE]) || {}, { pillTopPct: settings.pillTopPct })
+        }),
         autoStart: settings.autoStart
       }));
     } catch {}
@@ -714,7 +720,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v363-style';
+  css.id = 'ep-v365-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1209,7 +1215,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.6.3 Analyze QoL Cards */
+    /* v3.6.5 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1509,6 +1515,8 @@
       height: 100%;
       pointer-events: none !important;
       z-index: 103;
+      will-change: transform, opacity;
+      transform: translateZ(0);
       animation: epArrowIn 0.18s ease;
     }
     @keyframes epArrowIn {
@@ -1567,7 +1575,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.6.3</span>
+          <span class="ep-ver">v3.6.5</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1641,10 +1649,11 @@
                 <div class="ep-pos-v" id="ep-pos-orient">—</div>
               </div>
             </div>
-            <div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--ep-muted);margin-bottom:4px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--ep-muted);margin-bottom:2px;">
               <span style="flex-shrink:0;">Opening</span>
               <strong id="ep-opening-txt" style="color:var(--ep-cyan);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</strong>
             </div>
+            <div id="ep-opening-style" style="font-size:9.5px;color:var(--ep-muted);text-align:right;margin-bottom:4px;min-height:11px;"></div>
             <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ep-muted);">
               <span>Material</span>
               <strong id="ep-mat-lbl" style="font-family:var(--ep-mono);color:var(--ep-text);">Even</strong>
@@ -1652,6 +1661,7 @@
             <div class="ep-mat-bar"><div class="ep-mat-fill" id="ep-mat-fill"></div></div>
             <div class="ep-fen-row">
               <span class="ep-fen-txt" id="ep-fen-txt">No FEN yet</span>
+              <button type="button" class="ep-mini-btn" id="ep-copy-pgn">Copy PGN</button>
               <button type="button" class="ep-mini-btn" id="ep-copy-fen">Copy FEN</button>
             </div>
           </div>
@@ -1758,7 +1768,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.6.3</div>
+          <div class="ep-about-sec">EvalPulse v3.6.5</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1785,13 +1795,17 @@
             Only runs when you tap the button below (zero cost during play). Copies detected board/piece markup to help tune site adapters like TakeTakeTake.
           </div>
           <button type="button" class="ep-sec-btn" id="ep-diag-btn">Inspect &amp; Copy Board DOM</button>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <button type="button" class="ep-sec-btn" id="ep-export-cfg-btn" style="flex:1;">Export Settings</button>
+            <button type="button" class="ep-sec-btn" id="ep-import-cfg-btn" style="flex:1;">Import Settings</button>
+          </div>
           <pre class="ep-diag-pre" id="ep-diag-out"></pre>
         </div>
       </div>
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.6.3</span>
+        <span>v3.6.5</span>
       </div>
     </aside>
   `;
@@ -1812,18 +1826,31 @@
     if (sel && sel.value !== settings.theme) sel.value = settings.theme;
   }
 
+  function getSitePillTopPct() {
+    const sp = settings.sitePrefs && settings.sitePrefs[SITE];
+    if (sp && Number.isFinite(sp.pillTopPct)) return sp.pillTopPct;
+    return settings.pillTopPct;
+  }
+
   function applyPillPos() {
     const btn = $('ep-edge-btn');
     if (!btn) return;
-    btn.style.top = `${settings.pillTopPct}%`;
+    btn.style.top = `${getSitePillTopPct()}%`;
   }
 
+  let pendingPillText = null;
+  let pillRafId = 0;
   function setPillReadout(text) {
-    const el = $('ep-edge-readout');
-    if (!el) return;
-    const show = Boolean(settings.showPillReadout && running && text);
-    el.textContent = show ? text : '';
-    el.classList.toggle('vis', show);
+    pendingPillText = text;
+    if (pillRafId) return;
+    pillRafId = requestAnimationFrame(() => {
+      pillRafId = 0;
+      const el = $('ep-edge-readout');
+      if (!el) return;
+      const show = Boolean(settings.showPillReadout && running && pendingPillText);
+      el.textContent = show ? pendingPillText : '';
+      el.classList.toggle('vis', show);
+    });
   }
 
   function setSearchingState(isSearching) {
@@ -1915,21 +1942,37 @@
     if (orientEl) orientEl.textContent = grid ? (playerColor === 'w' ? 'White' : 'Black') : '—';
     if (fenEl) fenEl.textContent = fen || 'No FEN yet';
     const openEl = $('ep-opening-txt');
-    if (openEl && Core.detectOpeningName) {
-      let detected = null;
+    const styleEl = $('ep-opening-style');
+    if (openEl && (Core.detectOpeningInfo || Core.detectOpeningName)) {
+      let rawText = '';
       if (SITE === 'taketaketake.com') {
         const mlEl = findTakeTakeTakeMoveListEl();
-        if (mlEl) detected = Core.detectOpeningName(Core.parseMoveListText(mlEl.innerText || ''));
+        if (mlEl) rawText = mlEl.innerText || '';
       } else if (SITE === 'chess.com') {
         const mvEl = document.querySelector('wc-simple-move-list, .move-list-wrapper, vertical-move-list');
-        if (mvEl) detected = Core.detectOpeningName(Core.parseMoveListText(mvEl.innerText || ''));
+        if (mvEl) rawText = mvEl.innerText || '';
       } else if (SITE === 'lichess.org') {
         const mvEl = document.querySelector('l4x, .moves');
-        if (mvEl) detected = Core.detectOpeningName(Core.parseMoveListText(mvEl.innerText || ''));
+        if (mvEl) rawText = mvEl.innerText || '';
       }
-      if (detected) lastOpeningName = detected;
-      else if (fen && fen.startsWith(Core.START_PLACEMENT)) lastOpeningName = '';
+      if (rawText && rawText !== lastMoveListRaw) {
+        lastMoveListRaw = rawText;
+        lastParsedMoves = Core.parseMoveListText(rawText);
+        const info = Core.detectOpeningInfo
+          ? Core.detectOpeningInfo(lastParsedMoves)
+          : { name: Core.detectOpeningName(lastParsedMoves), style: '' };
+        if (info && info.name) {
+          lastOpeningName = info.name;
+          lastOpeningStyle = info.style || '';
+        }
+      } else if (fen && fen.startsWith(Core.START_PLACEMENT)) {
+        lastMoveListRaw = '';
+        lastParsedMoves = [];
+        lastOpeningName = '';
+        lastOpeningStyle = '';
+      }
       openEl.textContent = lastOpeningName || '—';
+      if (styleEl) styleEl.textContent = lastOpeningStyle || '';
     }
     if (grid && Core.computeMaterialBalance) {
       const m = Core.computeMaterialBalance(grid);
@@ -2014,7 +2057,19 @@
     }
   }
 
+  let evalBarRafId = 0;
+  let pendingEvalBar = null;
   function updateEvalBar(whiteCp, mate) {
+    pendingEvalBar = { whiteCp, mate };
+    if (evalBarRafId) return;
+    evalBarRafId = requestAnimationFrame(() => {
+      evalBarRafId = 0;
+      const payload = pendingEvalBar;
+      if (!payload) return;
+      _applyEvalBar(payload.whiteCp, payload.mate);
+    });
+  }
+  function _applyEvalBar(whiteCp, mate) {
     const fill = $('ep-eval-fill');
     const evEl = $('ep-ev');
     if (!fill || !evEl) return;
@@ -2311,6 +2366,10 @@
         return nodes.length > 0 && nodes.every(n => n.id === 'ep-arrow-svg');
       });
       if (onlyOwnOverlay) return;
+      if (SITE === 'taketaketake.com') {
+        const onlyAttrStyle = mutations.every(m => m.type === 'attributes' && (m.attributeName === 'style' || m.attributeName === 'class'));
+        if (onlyAttrStyle) return;
+      }
 
       if ((activeArrows.primary || activeArrows.threat) && !document.getElementById('ep-arrow-svg')) {
         lastArrowRenderKey = '';
@@ -2661,6 +2720,26 @@
   };
 
   // Copy FEN
+  const copyPgnBtn = $('ep-copy-pgn');
+  if (copyPgnBtn) {
+    copyPgnBtn.onclick = () => {
+      if (!lastParsedMoves.length) {
+        showToast('No moves yet');
+        return;
+      }
+      const pgnParts = [];
+      for (let i = 0; i < lastParsedMoves.length; i += 2) {
+        const num = Math.floor(i / 2) + 1;
+        pgnParts.push(lastParsedMoves[i + 1] ? `${num}. ${lastParsedMoves[i]} ${lastParsedMoves[i + 1]}` : `${num}. ${lastParsedMoves[i]}`);
+      }
+      const pgn = pgnParts.join(' ');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pgn).then(() => showToast('PGN copied')).catch(() => showToast('Copy failed'));
+      } else {
+        showToast('PGN ready');
+      }
+    };
+  }
   $('ep-copy-fen').onclick = () => {
     const btn = $('ep-copy-fen');
     if (!lastFen) { showToast('No FEN available yet.'); return; }
@@ -2846,6 +2925,46 @@
     const onThemeChange = () => { if (settings.theme === 'auto') applyTheme(); };
     if (themeMq.addEventListener) themeMq.addEventListener('change', onThemeChange);
   }
+
+  const exportCfgBtn = $('ep-export-cfg-btn');
+  if (exportCfgBtn) {
+    exportCfgBtn.onclick = () => {
+      const json = JSON.stringify(settings, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(json).then(() => showToast('Settings JSON copied')).catch(() => showToast('Copy failed'));
+      } else {
+        window.prompt('Copy EvalPulse settings JSON:', json);
+      }
+    };
+  }
+  const importCfgBtn = $('ep-import-cfg-btn');
+  if (importCfgBtn) {
+    importCfgBtn.onclick = () => {
+      const raw = window.prompt('Paste EvalPulse settings JSON:');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        settings = Core.validateSettings(parsed);
+        saveSettings();
+        applyTheme();
+        syncControlsFromSettings();
+        showToast('Settings imported');
+      } catch {
+        showToast('Invalid JSON');
+      }
+    };
+  }
+
+  window.addEventListener('message', ev => {
+    const msg = ev && ev.data;
+    if (!msg || msg.source !== 'evalpulse-popup') return;
+    if (msg.action === 'toggle-sidebar') {
+      setSidebarOpen(!sidebarOpen);
+    } else if (msg.action === 'toggle-analysis') {
+      const startBtn = $('ep-start');
+      if (startBtn) startBtn.click();
+    }
+  });
 
   window.__epStopSession = stopEngineSession;
   window.addEventListener('beforeunload', () => {

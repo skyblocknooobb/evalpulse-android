@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.3 Core & Regression Tests');
+console.log('EvalPulse v3.6.5 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.3');
+  assert.strictEqual(Core.VERSION, '3.6.5');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -295,6 +295,110 @@ test('detectOpeningName matches exact longest SAN prefix and strips annotations'
     'English Opening · Reversed Sicilian'
   );
   assert.strictEqual(Core.detectOpeningName([]), null);
+});
+
+
+test('detectOpeningInfo returns both opening name and style blurb', () => {
+  const info = Core.detectOpeningInfo(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']);
+  assert.ok(info);
+  assert.strictEqual(info.name, 'Sicilian Defense · Najdorf');
+  assert.ok(info.style.length > 5);
+  assert.strictEqual(Core.detectOpeningInfo([]), null);
+});
+
+test('extension manifest.json is valid MV3 and references existing files', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const extDir = path.join(__dirname, '..', 'extension');
+  const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+  assert.strictEqual(manifest.manifest_version, 3);
+  assert.strictEqual(manifest.version, '3.6.5');
+  assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
+  for (const cs of manifest.content_scripts) {
+    for (const jsFile of cs.js) {
+      if (jsFile === 'evalpulse-core.js' || jsFile === 'sidebar.js') continue;
+      assert.ok(fs.existsSync(path.join(extDir, jsFile)), `Missing extension script: ${jsFile}`);
+    }
+  }
+});
+
+test('extension webgl-preserve.js forces preserveDrawingBuffer only on WebGL', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const vm = require('vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'extension', 'webgl-preserve.js'), 'utf8');
+  const calls = [];
+  const fakeCanvasProto = {
+    getContext(type, attrs) {
+      calls.push({ type, attrs });
+      return { type, attrs };
+    }
+  };
+  const ctx = { window: {}, HTMLCanvasElement: { prototype: fakeCanvasProto } };
+  vm.runInNewContext(code, ctx);
+  fakeCanvasProto.getContext('webgl2', { antialias: true });
+  fakeCanvasProto.getContext('2d', { willReadFrequently: true });
+  assert.strictEqual(calls[0].attrs.preserveDrawingBuffer, true);
+  assert.strictEqual(calls[0].attrs.antialias, true);
+  assert.strictEqual(calls[1].attrs.preserveDrawingBuffer, undefined);
+});
+
+test('extension stockfish-bridge.js enforces option whitelist and dispatches UCI lines', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const vm = require('vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'extension', 'stockfish-bridge.js'), 'utf8');
+  const sent = [];
+  const received = [];
+  let workerInstance = null;
+  class FakeWorker {
+    constructor() { workerInstance = this; }
+    postMessage(msg) { sent.push(msg); }
+  }
+  const sandbox = {
+    Worker: FakeWorker,
+    onNativeSfLine(line, reqId) { received.push({ line, reqId }); }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const sf = sandbox.NativeStockfish;
+  assert.ok(sf);
+  sf.setOption('EvilOption', '1');
+  assert.strictEqual(sent.length, 0);
+  const reqId = sf.analyze('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 1600, 12, 2, 1, 32, false);
+  assert.strictEqual(reqId, 1);
+  assert.ok(sent.includes('uci'));
+  assert.ok(sent.includes('isready'));
+  workerInstance.onmessage({ data: 'uciok' });
+  workerInstance.onmessage({ data: 'readyok' });
+  workerInstance.onmessage({ data: 'info depth 12 score cp 35 pv e7e5' });
+  workerInstance.onmessage({ data: 'bestmove e7e5' });
+  assert.strictEqual(received.length, 2);
+  assert.strictEqual(received[0].reqId, 1);
+  assert.strictEqual(received[1].line, 'bestmove e7e5');
+  sf.stop();
+  assert.strictEqual(sent[sent.length - 1], 'stop');
+});
+
+
+test('computeAltArrowOpacity scales alt arrow fade by centipawn gap', () => {
+  assert.strictEqual(Core.computeAltArrowOpacity(50, 45, null, null), 0.85);
+  assert.strictEqual(Core.computeAltArrowOpacity(300, 0, null, null), 0.28);
+  assert.strictEqual(Core.computeAltArrowOpacity(0, -10, 3, null), 0.30);
+  const mid = Core.computeAltArrowOpacity(120, 0, null, null);
+  assert.ok(mid > 0.35 && mid < 0.8);
+});
+
+test('validateSettings preserves clamped per-site preferences', () => {
+  const res = Core.validateSettings({
+    sitePrefs: {
+      'taketaketake.com': { pillTopPct: 999, arrowOpacity: 0.1 },
+      'chess.com': { pillTopPct: 40, arrowOpacity: 0.8 }
+    }
+  });
+  assert.strictEqual(res.sitePrefs['taketaketake.com'].pillTopPct, 86);
+  assert.strictEqual(res.sitePrefs['taketaketake.com'].arrowOpacity, 0.3);
+  assert.strictEqual(res.sitePrefs['chess.com'].pillTopPct, 40);
 });
 
 if (process.exitCode) {
