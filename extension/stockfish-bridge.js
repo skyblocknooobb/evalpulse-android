@@ -1,6 +1,14 @@
 (function (root) {
   'use strict';
   if (root.NativeStockfish && root.NativeStockfish.__isExtensionShim) return;
+  try {
+    const rt = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
+      ? chrome.runtime
+      : ((typeof browser !== 'undefined' && browser.runtime && browser.runtime.getURL) ? browser.runtime : null);
+    if (rt && !root.__epFontUrl) {
+      root.__epFontUrl = rt.getURL('fonts/InterVariable.woff2');
+    }
+  } catch (_) {}
 
   const ALLOWED_OPTIONS = new Set(['Threads', 'Hash', 'MultiPV']);
   let worker = null;

@@ -1,9 +1,9 @@
-# EvalPulse Browser Extension (v3.6.7)
+# EvalPulse Browser Extension (v3.7.0)
 
 Free, open-source, offline-first Stockfish chess overlay for **Chess.com**, **Lichess**, and **TakeTakeTake**.
 
 ## Install on Chrome / Edge / Brave
-1. Download and unzip `EvalPulse-v3.6.7-extension.zip`.
+1. Download and unzip `EvalPulse-v3.7.0-extension.zip`.
 2. Open `chrome://extensions` (or `edge://extensions`).
 3. Turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
@@ -12,4 +12,4 @@ Free, open-source, offline-first Stockfish chess overlay for **Chess.com**, **Li
 2. Click **Load Temporary Add-on** and select `manifest.json` inside the unzipped folder.
 
 ## Engine Note
-The GitHub Actions release build automatically copies `evalpulse-core.js`, `sidebar.js`, and a single-threaded Stockfish WASM worker into `stockfish/stockfish.js` inside the packaged zip so there is one single source of truth shared with the Android APK.
+The GitHub Actions release build automatically copies `evalpulse-core.js`, `sidebar.js`, the **Inter** variable font (`fonts/InterVariable.woff2`, SIL OFL), and a single-threaded Stockfish WASM worker into `stockfish/stockfish.js` inside the packaged zip so there is one single source of truth shared with the Android APK.

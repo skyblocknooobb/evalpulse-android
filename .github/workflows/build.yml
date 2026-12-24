@@ -86,6 +86,24 @@ jobs:
             echo "IS_SIGNED=unsigned" >> "$GITHUB_ENV"
           fi
 
+      - name: Download Inter Variable Font (SIL OFL)
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          if curl -L -f -sS -o inter.zip "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"; then
+            mkdir -p inter_tmp
+            unzip -q inter.zip -d inter_tmp
+            FONT_FILE=$(find inter_tmp -name "InterVariable.woff2" | head -n 1)
+            if [ -n "$FONT_FILE" ]; then
+              cp "$FONT_FILE" app/src/main/assets/fonts/InterVariable.woff2
+              echo "Bundled InterVariable.woff2 ($(stat -c%s app/src/main/assets/fonts/InterVariable.woff2) bytes)"
+            else
+              echo "::warning::InterVariable.woff2 not found in Inter-4.1.zip; falling back to system font."
+            fi
+            rm -rf inter_tmp inter.zip
+          else
+            echo "::warning::Could not download Inter-4.1.zip; falling back to system font."
+          fi
+
       - name: Build Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -112,6 +130,10 @@ jobs:
           cp -r extension/. dist_ext/
           cp app/src/main/assets/evalpulse-core.js dist_ext/evalpulse-core.js
           cp app/src/main/assets/sidebar.js dist_ext/sidebar.js
+          if [ -f app/src/main/assets/fonts/InterVariable.woff2 ]; then
+            mkdir -p dist_ext/fonts
+            cp app/src/main/assets/fonts/InterVariable.woff2 dist_ext/fonts/InterVariable.woff2
+          fi
           if npm pack stockfish@16.0.0 --pack-destination /tmp/sf_pkg >/dev/null 2>&1; then
             mkdir -p /tmp/sf_extract
             tar -xzf /tmp/sf_pkg/stockfish-*.tgz -C /tmp/sf_extract

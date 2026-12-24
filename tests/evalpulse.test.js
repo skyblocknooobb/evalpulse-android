@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.7 Core & Regression Tests');
+console.log('EvalPulse v3.7.0 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.7');
+  assert.strictEqual(Core.VERSION, '3.7.0');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.6.7');
+  assert.strictEqual(manifest.version, '3.7.0');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -421,6 +421,41 @@ test('CI workflow includes tag-triggered GitHub Release step and README.md', () 
   assert.ok(wf.includes('contents: write'));
   assert.ok(wf.includes('tags: [ "v*" ]'));
   assert.ok(fs.existsSync(path.join(rootDir, 'README.md')));
+});
+
+
+test('Caro-Kann Alien Gambit variation is detected offline', () => {
+  const moves = ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Nf6', 'Ng5', 'h6', 'Nxf7'];
+  const name = Core.detectOpeningName(moves);
+  assert.ok(name && name.toLowerCase().includes('alien'), `Expected Alien Gambit, got: ${name}`);
+});
+
+test('Expected-points move classifier handles book, brilliant, tricky, best, and blunder', () => {
+  assert.strictEqual(Core.classifyMove({ isBookMove: true }).key, 'book');
+  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 100, currWhiteCp: 110, isBestMove: true }).key, 'best');
+  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 50, currWhiteCp: 40, isSacrifice: true }).key, 'brilliant');
+  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 50, currWhiteCp: -20, isTacticalThreat: true, isRetreatOrRecapture: false }).key, 'tricky');
+  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 150, currWhiteCp: -350 }).key, 'blunder');
+});
+
+test('Personality cp gap scales tighter at higher Elo', () => {
+  const lowGap = Core.getPersonalityMaxGapCp(1000);
+  const midGap = Core.getPersonalityMaxGapCp(1800);
+  const highGap = Core.getPersonalityMaxGapCp(2800);
+  assert.ok(lowGap > midGap && midGap > highGap, `Expected descending gaps, got ${lowGap}, ${midGap}, ${highGap}`);
+});
+
+test('validateSettings defaults glassMode to false and persists true', () => {
+  assert.strictEqual(Core.validateSettings({}).glassMode, false);
+  assert.strictEqual(Core.validateSettings({ glassMode: true }).glassMode, true);
+});
+
+test('CI workflow fetches Inter variable font (SIL OFL) for Android and extension', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build.yml'), 'utf8');
+  assert.ok(wf.includes('Inter-4.1.zip'));
+  assert.ok(wf.includes('InterVariable.woff2'));
 });
 
 if (process.exitCode) {

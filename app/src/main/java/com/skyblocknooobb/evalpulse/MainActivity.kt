@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.6.7"
+        private const val APP_VERSION = "3.7.0"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 
@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#131A26"))
+                setBackgroundColor(Color.parseColor("#181818"))
                 fitsSystemWindows = true
                 addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
                 addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(index: Int): WebView = WebView(this).apply {
-        setBackgroundColor(Color.parseColor("#131A26"))
+        setBackgroundColor(Color.parseColor("#181818"))
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true

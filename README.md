@@ -11,7 +11,7 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 * **Chess.com, Lichess & TakeTakeTake Support:** Dedicated site tabs and DOM observers supporting Chess.com (`wc-chess-board`), Lichess (`cg-board`), and TakeTakeTake (canvas board with full SAN move-list replay and `document_start` WebGL `preserveDrawingBuffer` patching).
 * **Companion Browser Extension (MV3):** Ships alongside the Android APK from the same codebase (`evalpulse-core.js` and `sidebar.js`) for Chrome, Edge, Brave, and Firefox using a local single-threaded Stockfish WASM worker—no accounts or COOP/COEP headers required.
 * **Persistent Local Settings & Export/Import:** Thread count, hash size, Elo, depth, active personality, theme (Dark / Light / Auto), and per-site preferences (`sitePrefs` for `EP` pill position and arrow opacity) persist locally and can be exported/imported as JSON from the **About** tab.
-* **9 Distinct Personalities:** Tailor move selection inside the **Style** tab (full descriptions available in-app):
+* **9 Elo-Scaled Personalities:** Move selection inside the **Style** tab scales centipawn-gap tolerance with your target Elo so lower-rated settings play more naturally and higher-rated settings stay tighter (full descriptions in-app):
   * **Engine Best**
   * **Human Realistic**
   * **Garry Kasparov**
@@ -21,10 +21,12 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
   * **Anatoly Karpov**
   * **Trickster / Trap**
   * **Speed / Bullet**
-* **Offline Opening Detection & Position Info:** Longest exact SAN-prefix opening book with short style notes, Turn/Move/Board orientation (`⇄` manual flip override scoped per game URL), Material Balance bar, Quick Elo presets (`1000`, `1600`, `2200`, `Max`), Recent Eval Log, and one-tap **Copy PGN** / **Copy FEN**.
+* **Offline Opening Detection & Position Info:** Longest exact SAN-prefix opening book (including **Caro-Kann Defense · Alien Gambit**, Panov, Fantasy, Stafford, Vienna, Fried Liver, and more) with short style notes, Turn/Move/Board orientation (`⇄` manual flip override scoped per game URL), Material Balance bar, Quick Elo presets (`800`, `1200`, `1500`, `1800`, `2100`, `2400`, `Max`), Recent Eval Log, and one-tap **Copy PGN** / **Copy FEN**.
 * **Accurate FEN & State Tracking:** Full FEN generation with en passant target squares, halfmove clocks, castling rights, and exact SAN move replay for TakeTakeTake.
 * **Elo & Depth Scaling:** Calibrate search depth (`1`–`30`), target Elo (`800`–`3200 = MAX`), Threads (`1`–`4`), Hash (`16`–`256` MB), and MultiPV (`1`–`4`).
-* **Minimalist Overlay HUD:** Right-hand collapsible sidebar with a draggable right-edge `EP` pill (optional live mini readout), crisp GPU-composited SVG best-move arrows, promotion/underpromotion badges (`=Q`, `=R`, `=B`, `=N`), persistent opponent threat arrows, and centipawn-gap fading for alternative lines.
+* **On-Board Move Classification (Expected Points Model):** 11 crisp inline SVG corner badges anchored directly on the destination square of the latest move—**Brilliant (`!!`)**, **Great (`!`)**, **Tricky (`!?`)**, **Best**, **Excellent**, **Good**, **Book**, **Inaccuracy (`?!`)**, **Mistake (`?`)**, **Miss (`×`)**, and **Blunder (`??`)**—using a rating-adjusted Expected Points curve across Chess.com, Lichess, and TakeTakeTake.
+* **Forced-Mate Premove Sequence Preview:** When Stockfish finds a forced mate (`mate > 0`), faint numbered dashed follow-up arrows (`2`, `3`, `4`) outline the forced winning sequence as a visual guide only (zero auto-clicking).
+* **Matte & Frosted Glass Overlay HUD (Android & Extension):** Refined Warm Charcoal + Forest Green **Dark** theme and crisp Warm Alabaster + Forest Green **Light** theme (matching adaptive launcher icon), an optional **Frosted Glass UI** toggle (`backdrop-filter: blur(20px)`, Matte by default with reduced-transparency fallback), **Inter** variable font (`SIL OFL`, fetched automatically at CI build time for SF Pro-like legibility & tabular numbers), a slim **vertical right-edge `EP` pill** on Android (`•` / `EP` / `⇄` / `↻`), and a **fixed bottom-right clickable button** in the PC/Firefox extension. Includes **Alt #1** enabled by default, promotion/underpromotion badges (`=Q`, `=R`, `=B`, `=N`), and persistent opponent threat arrows.
 * **Performance & Battery Control:** Uses `requestAnimationFrame`-throttled eval-bar and pill updates, move-list text caching, lazy Stockfish startup scoped to the active tab, and automatic `onPause()` stopping when backgrounded.
 
 ## Download & Installation
@@ -37,13 +39,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.6.7-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.7.0-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.6.7-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.7.0-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 

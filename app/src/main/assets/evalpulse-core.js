@@ -138,6 +138,7 @@
       showPillReadout: src.showPillReadout !== undefined ? Boolean(src.showPillReadout) : true,
       pillTopPct: clampInt(src.pillTopPct, 12, 86, 50),
       autoStart: Boolean(src.autoStart),
+      glassMode: Boolean(src.glassMode),
       sitePrefs: sanitizeSitePrefs(src.sitePrefs)
     };
   }
@@ -315,7 +316,7 @@
    * Deterministic personality move selector (no randomness, no blunder/panic simulation).
    * Preserves full 5-character promotion UCI strings verbatim.
    */
-  function pickPersonalityMove(list, grid, style, playerColor) {
+  function pickPersonalityMove(list, grid, style, playerColor, elo) {
     if (!Array.isArray(list) || list.length === 0) return null;
     const top = list[0];
     const p = getPersonality(style);
@@ -823,7 +824,42 @@
     ['b3', 'Nimzo-Larsen Attack'],
     ['b4', 'Polish (Orangutan) Opening'],
     ['e3', "Van't Kruijs Opening"],
-    ['Nc3', 'Dunst Opening']
+    ['Nc3', 'Dunst Opening'],
+    // Deep & popular Caro-Kann lines (including Alien Gambit!)
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4', 'Caro-Kann Defense · Classical'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5', 'Caro-Kann Defense · Classical'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6', 'Caro-Kann Defense · Tartakower / Modern'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Nxf6+ exf6', 'Caro-Kann Defense · Tartakower'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Nxf6+ gxf6', 'Caro-Kann Defense · Bronstein-Larsen'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5', 'Caro-Kann Defense · Alien Setup'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6', 'Caro-Kann Defense · Alien Setup'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7', 'Caro-Kann Defense · Alien Gambit'],
+    ['e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7', 'Caro-Kann Defense · Karpov Variation'],
+    ['e4 c6 d4 d5 exd5 cxd5 c4', 'Caro-Kann Defense · Panov Attack'],
+    ['e4 c6 d4 d5 f3', 'Caro-Kann Defense · Fantasy Variation'],
+    ['e4 c6 d4 d5 e5 Bf5', 'Caro-Kann Defense · Advance'],
+    ['e4 c6 d4 d5 e5 Bf5 Nf3', 'Caro-Kann Defense · Advance Short'],
+    ['e4 c6 d4 d5 e5 Bf5 h4', 'Caro-Kann Defense · Advance Tal'],
+    // Popular gambits & sharp modern variations
+    ['e4 e5 Nf3 Nf6 Nxe5 Nc6', 'Stafford Gambit'],
+    ['e4 e5 Nc3 Nf6 f4', 'Vienna Gambit'],
+    ['e4 e5 Nf3 Nc6 Bc4 Bc5 b4', 'Evans Gambit'],
+    ['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5', 'Two Knights · Main Line'],
+    ['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7', 'Fried Liver Attack'],
+    ['e4 c5 Nf3 Nc6 Bb5', 'Sicilian Defense · Rossolimo'],
+    ['e4 c5 Nf3 d6 Bb5+', 'Sicilian Defense · Moscow'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5', 'Sicilian Najdorf · Main Line'],
+    ['e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3', 'Sicilian Najdorf · English Attack'],
+    ['e4 d5 exd5 Nf6', 'Scandinavian Defense · Modern'],
+    ['e4 d5 exd5 Nf6 d4 Bg4', 'Scandinavian Defense · Portuguese'],
+    ['d4 e5', 'Englund Gambit'],
+    ['d4 d5 Nc3 Nf6 Bf4', 'Jobava London System'],
+    ['d4 Nf6 c4 g6 Nc3 Bg7 e4', "King's Indian Defense · Main Line"],
+    ['d4 Nf6 c4 e6 Nc3 Bb4 e3', 'Nimzo-Indian · Rubinstein'],
+    ['d4 Nf6 c4 e6 Nc3 Bb4 Qc2', 'Nimzo-Indian · Classical'],
+    ['d4 Nf6 c4 e6 g3 d5 Bg2', 'Catalan Opening · Main Line'],
+    ['d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3', 'Semi-Slav · Meran Setup'],
+    ['d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 Bg5', 'Semi-Slav · Botvinnik / Anti-Moscow']
   ];
 
   const OPENING_MAP = new Map(OPENING_BOOK);
@@ -899,6 +935,91 @@
     return Number((0.85 - t * (0.85 - 0.28)).toFixed(2));
   }
 
+
+  /**
+   * Convert centipawn score (from side-to-move perspective) to Expected Points [0..1].
+   * Uses a rating-adjusted logistic curve inspired by Chess.com's Expected Points model.
+   */
+  function cpToExpectedPoints(cp, elo = 1500) {
+    if (!Number.isFinite(cp)) return 0.5;
+    const clampedElo = Math.max(600, Math.min(3200, Number(elo) || 1500));
+    // Higher-rated players convert smaller edges more reliably (steeper slope)
+    const k = 0.0028 + ((clampedElo - 600) / 2600) * 0.0022;
+    return 1 / (1 + Math.exp(-k * cp));
+  }
+
+  const MOVE_CLASSES = {
+    brilliant:  { key: 'brilliant',  label: 'Brilliant',  short: '!!', color: '#1BADA6' },
+    great:      { key: 'great',      label: 'Great',      short: '!',  color: '#5B8BB4' },
+    tricky:     { key: 'tricky',     label: 'Tricky',     short: '!?', color: '#8E63B5' },
+    best:       { key: 'best',       label: 'Best',       short: '★',  color: '#769656' },
+    excellent:  { key: 'excellent',  label: 'Excellent',  short: '✓',  color: '#7FA650' },
+    good:       { key: 'good',       label: 'Good',       short: '✓',  color: '#8EA66B' },
+    book:       { key: 'book',       label: 'Book',       short: 'B',  color: '#A88865' },
+    inaccuracy: { key: 'inaccuracy', label: 'Inaccuracy', short: '?!', color: '#E0B03C' },
+    mistake:    { key: 'mistake',    label: 'Mistake',    short: '?',  color: '#E08233' },
+    miss:       { key: 'miss',       label: 'Miss',       short: '×',  color: '#D9534F' },
+    blunder:    { key: 'blunder',    label: 'Blunder',    short: '??', color: '#CA3431' }
+  };
+
+  /**
+   * Chess.com-style 11-label move classifier based on Expected Points loss.
+   * Accepts white-perspective cp before and after the move, plus tactical flags.
+   */
+  function classifyMove(opts) {
+    if (!opts || typeof opts !== 'object') return null;
+    if (opts.isBookMove) return Object.assign({}, MOVE_CLASSES.book, { epLoss: 0 });
+
+    const side = opts.sideMoved === 'b' ? 'b' : 'w';
+    const elo = Number(opts.elo) || 1500;
+    const prevWhiteCp = Number.isFinite(opts.prevWhiteCp) ? opts.prevWhiteCp : 0;
+    const currWhiteCp = Number.isFinite(opts.currWhiteCp) ? opts.currWhiteCp : 0;
+
+    const prevSideCp = side === 'b' ? -prevWhiteCp : prevWhiteCp;
+    const currSideCp = side === 'b' ? -currWhiteCp : currWhiteCp;
+
+    const prevEp = cpToExpectedPoints(prevSideCp, elo);
+    const currEp = cpToExpectedPoints(currSideCp, elo);
+    const epLoss = Math.max(0, Number((prevEp - currEp).toFixed(4)));
+
+    // Special positive classifications
+    if (opts.isSacrifice && epLoss <= 0.035 && currSideCp >= -80 && prevSideCp < 450) {
+      return Object.assign({}, MOVE_CLASSES.brilliant, { epLoss });
+    }
+    if (opts.isOnlyGoodMove && epLoss <= 0.025 && currSideCp >= -100) {
+      return Object.assign({}, MOVE_CLASSES.great, { epLoss });
+    }
+    // Critical swing (turning losing->equal or equal->winning)
+    if (epLoss <= 0.02 && ((prevSideCp <= -150 && currSideCp >= -60) || (prevSideCp <= 80 && currSideCp >= 180))) {
+      return Object.assign({}, MOVE_CLASSES.great, { epLoss });
+    }
+    // Tricky (added Dec 2026): Good/Inaccuracy with tactical threat or sacrifice, not a retreat/recapture
+    if (!opts.isRetreatOrRecapture && (opts.isTacticalThreat || opts.isSacrifice) && epLoss > 0.02 && epLoss <= 0.11 && currSideCp >= -150) {
+      return Object.assign({}, MOVE_CLASSES.tricky, { epLoss });
+    }
+    if (opts.isBestMove || epLoss === 0) {
+      return Object.assign({}, MOVE_CLASSES.best, { epLoss: 0 });
+    }
+    // Miss: failed to punish a huge tactical chance (had big advantage, dropped back toward even)
+    if (opts.prevBestWasMissed && prevSideCp >= 200 && epLoss >= 0.12 && currSideCp >= -100) {
+      return Object.assign({}, MOVE_CLASSES.miss, { epLoss });
+    }
+    if (epLoss <= 0.02) return Object.assign({}, MOVE_CLASSES.excellent, { epLoss });
+    if (epLoss <= 0.05) return Object.assign({}, MOVE_CLASSES.good, { epLoss });
+    if (epLoss <= 0.10) return Object.assign({}, MOVE_CLASSES.inaccuracy, { epLoss });
+    if (epLoss <= 0.20) return Object.assign({}, MOVE_CLASSES.mistake, { epLoss });
+    return Object.assign({}, MOVE_CLASSES.blunder, { epLoss });
+  }
+
+  function getPersonalityMaxGapCp(elo) {
+    const e = Math.max(600, Math.min(3200, Number(elo) || 1600));
+    if (e >= 2600) return 22;
+    if (e >= 2200) return 38;
+    if (e >= 1800) return 60;
+    if (e >= 1400) return 90;
+    return 135;
+  }
+
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
     if (!Number.isFinite(topAvg) || !Number.isFinite(bottomAvg)) return null;
     const diff = bottomAvg - topAvg;
@@ -909,7 +1030,7 @@
   }
 
   const api = {
-    VERSION: '3.6.7',
+    VERSION: '3.7.0',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -936,7 +1057,11 @@
     detectOpeningName,
     detectOpeningInfo,
     computeAltArrowOpacity,
-    sanitizeSitePrefs
+    sanitizeSitePrefs,
+    cpToExpectedPoints,
+    MOVE_CLASSES,
+    classifyMove,
+    getPersonalityMaxGapCp
   };
 
   if (typeof module !== 'undefined' && module.exports) {
