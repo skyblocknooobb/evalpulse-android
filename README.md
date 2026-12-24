@@ -21,7 +21,7 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
   * **Anatoly Karpov**
   * **Trickster / Trap**
   * **Speed / Bullet**
-* **Offline Opening Detection & Position Info:** Longest exact SAN-prefix opening book (including **Caro-Kann Defense · Alien Gambit**, Panov, Fantasy, Stafford, Vienna, Fried Liver, and more) with short style notes, Turn/Move/Board orientation (`⇄` manual flip override scoped per game URL), Material Balance bar, Quick Elo presets (`800`, `1200`, `1500`, `1800`, `2100`, `2400`, `2800`, `Max`), Recent Eval Log, and one-tap **Copy PGN** / **Copy FEN**.
+* **Offline Opening Detection & Position Info:** Longest exact SAN-prefix opening book (including **Caro-Kann Defense · Alien Gambit**, Panov, Fantasy, Stafford, Vienna, Fried Liver, and more) with short style notes and **live next book move suggestions** (`Book: ...`) for the opening phase so you stay in theory, Turn/Move/Board orientation (`⇄` manual flip override scoped per game URL), Material Balance bar, Quick Elo presets (`800`, `1200`, `1500`, `1800`, `2100`, `2400`, `2800`, `Max`), Recent Eval Log, and one-tap **Copy PGN** / **Copy FEN**.
 * **Accurate FEN & State Tracking:** Full FEN generation with en passant target squares, halfmove clocks, castling rights, and exact SAN move replay for TakeTakeTake.
 * **Elo & Depth Scaling:** Calibrate search depth (`1`–`30`), target Elo (`800`–`3200 = MAX`), Threads (`1`–`4`), Hash (`16`–`256` MB), and MultiPV (`1`–`4`).
 * **Forced-Mate Premove Sequence Preview:** When Stockfish finds a mate (`mate > 0`), numbered dashed follow-up arrows (`2`, `3`, `4`) appear **only** along lines where the opponent has strictly **1 legal reply** (no alternate king escape, block, or capture)—visual guide only (zero auto-clicking).
@@ -38,13 +38,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.3-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.7.4-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.3-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.7.4-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 

@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.3 Core & Regression Tests');
+console.log('EvalPulse v3.7.4 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.3');
+  assert.strictEqual(Core.VERSION, '3.7.4');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.3');
+  assert.strictEqual(manifest.version, '3.7.4');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -494,6 +494,15 @@ test('Upgraded personalities respond distinctly to style heuristics and Elo gap'
   const fischer = Core.pickPersonalityMove(cands, grid, 'fischer', 'w', 1600);
   assert.ok(tal && tal.note.startsWith('Tal:'));
   assert.ok(fischer && fischer.note.startsWith('Fischer:'));
+});
+
+
+test('getOpeningBookMoves suggests valid theory continuations for Caro-Kann', () => {
+  const res = Core.getOpeningBookMoves(['e4', 'c6'], 3);
+  assert.ok(Array.isArray(res.nextMoves) && res.nextMoves.length > 0, 'Expected book continuations for Caro-Kann');
+  assert.ok(res.nextMoves.includes('d4'), `Expected d4 in Caro-Kann book moves, got: ${res.nextMoves.join(', ')}`);
+  const info = Core.detectOpeningInfo(['e4', 'c6']);
+  assert.ok(info && info.nextMoves && info.nextMoves.length > 0);
 });
 
 if (process.exitCode) {

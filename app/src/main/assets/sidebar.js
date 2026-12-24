@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV373Injected) return;
+  if (window.__epV374Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV373Injected = true;
+  window.__epV374Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -66,6 +66,7 @@
   let manualFlipGameKey = '';
   let lastOpeningName = '';
   let lastOpeningStyle = '';
+  let lastOpeningBookHint = '';
   const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
   let lastMoveListRaw = '';
   let lastParsedMoves = [];
@@ -80,6 +81,7 @@
     lastParsedMoves = [];
     lastOpeningName = '';
     lastOpeningStyle = '';
+    lastOpeningBookHint = '';
       return null;
     }
     return manualFlipOverride;
@@ -757,7 +759,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v373-style';
+  css.id = 'ep-v374-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1361,7 +1363,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.3 Analyze QoL Cards */
+    /* v3.7.4 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1723,7 +1725,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.3</span>
+          <span class="ep-ver">v3.7.4</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1801,7 +1803,8 @@
               <span style="flex-shrink:0;">Opening</span>
               <strong id="ep-opening-txt" style="color:var(--ep-cyan);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</strong>
             </div>
-            <div id="ep-opening-style" style="font-size:9.5px;color:var(--ep-muted);text-align:right;margin-bottom:4px;min-height:11px;"></div>
+            <div id="ep-opening-style" style="font-size:9.5px;color:var(--ep-muted);text-align:right;margin-bottom:2px;min-height:11px;"></div>
+            <div id="ep-opening-book" style="font-family:var(--ep-mono);font-size:9.5px;color:var(--ep-cyan);text-align:right;margin-bottom:5px;min-height:11px;"></div>
             <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--ep-muted);">
               <span>Material</span>
               <strong id="ep-mat-lbl" style="font-family:var(--ep-mono);color:var(--ep-text);">Even</strong>
@@ -1921,7 +1924,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.3</div>
+          <div class="ep-about-sec">EvalPulse v3.7.4</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1959,7 +1962,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.3</span>
+        <span>v3.7.4</span>
       </div>
     </aside>
   `;
@@ -2098,6 +2101,7 @@
     if (fenEl) fenEl.textContent = fen || 'No FEN yet';
     const openEl = $('ep-opening-txt');
     const styleEl = $('ep-opening-style');
+    const bookEl = $('ep-opening-book');
     if (openEl && (Core.detectOpeningInfo || Core.detectOpeningName)) {
       let rawText = '';
       if (SITE === 'taketaketake.com') {
@@ -2119,15 +2123,24 @@
         if (info && info.name) {
           lastOpeningName = info.name;
           lastOpeningStyle = info.style || '';
+          if (info.nextMoves && info.nextMoves.length > 0) {
+            lastOpeningBookHint = `Book: ${info.nextMoves.join(' · ')}`;
+          } else {
+            lastOpeningBookHint = '';
+          }
+        } else {
+          lastOpeningBookHint = '';
         }
       } else if (fen && fen.startsWith(Core.START_PLACEMENT)) {
         lastMoveListRaw = '';
         lastParsedMoves = [];
         lastOpeningName = '';
         lastOpeningStyle = '';
+    lastOpeningBookHint = '';
       }
       openEl.textContent = lastOpeningName || '—';
       if (styleEl) styleEl.textContent = lastOpeningStyle || '';
+      if (bookEl) bookEl.textContent = lastOpeningBookHint || '';
     }
     if (grid && Core.computeMaterialBalance) {
       const m = Core.computeMaterialBalance(grid);

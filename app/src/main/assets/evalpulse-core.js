@@ -941,10 +941,47 @@
     return 'Standard opening line';
   }
 
+  /**
+   * Look up the next expected book move(s) and a short theory continuation
+   * from the offline OPENING_BOOK for the current game prefix (first ~12 plies).
+   */
+  function getOpeningBookMoves(moves, maxSuggestions = 3) {
+    if (!Array.isArray(moves) || moves.length === 0 || moves.length >= 12) return { nextMoves: [], line: '' };
+    const clean = moves.slice(0, 12).map(normalizeSanToken).filter(Boolean);
+    if (!clean.length) return { nextMoves: [], line: '' };
+    const prefix = clean.join(' ') + ' ';
+    const counts = Object.create(null);
+    let sampleLine = null;
+
+    for (let i = 0; i < OPENING_BOOK.length; i++) {
+      const k = String(OPENING_BOOK[i][0] || '').trim().split(/\s+/).map(normalizeSanToken).filter(Boolean).join(' ');
+      if (!k.startsWith(prefix)) continue;
+      const rest = k.slice(prefix.length).trim().split(/\s+/).filter(Boolean);
+      if (!rest.length) continue;
+      const next = rest[0];
+      counts[next] = (counts[next] || 0) + 1;
+      if (!sampleLine || rest.length > sampleLine.length) {
+        sampleLine = rest;
+      }
+    }
+
+    const nextMoves = Object.keys(counts)
+      .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b))
+      .slice(0, Math.max(1, maxSuggestions));
+    const line = sampleLine ? sampleLine.slice(0, 4).join(' → ') : '';
+    return { nextMoves, line };
+  }
+
   function detectOpeningInfo(moves) {
     const name = detectOpeningName(moves);
     if (!name) return null;
-    return { name, style: openingStyleBlurb(name) };
+    const book = getOpeningBookMoves(moves, 3);
+    return {
+      name,
+      style: openingStyleBlurb(name),
+      nextMoves: book.nextMoves,
+      bookLine: book.line
+    };
   }
 
 
@@ -1191,7 +1228,7 @@
   }
 
   const api = {
-    VERSION: '3.7.3',
+    VERSION: '3.7.4',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1217,6 +1254,7 @@
     detectOrientationFromLuminance,
     detectOpeningName,
     detectOpeningInfo,
+    getOpeningBookMoves,
     computeAltArrowOpacity,
     sanitizeSitePrefs,
     applyUciToGrid,
