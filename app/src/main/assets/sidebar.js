@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV370Injected) return;
+  if (window.__epV371Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV370Injected = true;
+  window.__epV371Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -771,33 +771,34 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v370-style';
+  css.id = 'ep-v371-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
     }
 
+    /* Apple Human Interface Guidelines inspired Dark Mode (systemBackground + systemGreen) */
     .ep-root {
-      --ep-bg: #181818;
-      --ep-bar: #151515;
-      --ep-card: #212121;
-      --ep-card-hover: #2a2a2a;
-      --ep-border: #323232;
-      --ep-border-strong: #464646;
-      --ep-cyan: #6E9C66;
-      --ep-cyan-soft: rgba(110, 156, 102, 0.14);
-      --ep-mint: #769656;
-      --ep-mint-soft: rgba(118, 150, 86, 0.14);
-      --ep-rose: #d96c6c;
-      --ep-rose-soft: rgba(217, 108, 108, 0.14);
-      --ep-amber: #d4a44a;
-      --ep-amber-soft: rgba(212, 164, 74, 0.14);
-      --ep-text: #ECEAE4;
-      --ep-sec: #C7C5BE;
-      --ep-muted: #9C9A94;
-      --ep-scrim: rgba(10, 10, 10, 0.52);
-      --ep-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+      --ep-bg: #0e0e10;
+      --ep-bar: #0e0e10;
+      --ep-card: #1c1c1e;
+      --ep-card-hover: #2c2c2e;
+      --ep-border: rgba(84, 84, 88, 0.52);
+      --ep-border-strong: rgba(142, 142, 147, 0.45);
+      --ep-cyan: #30d158;
+      --ep-cyan-soft: rgba(48, 209, 88, 0.15);
+      --ep-mint: #30d158;
+      --ep-mint-soft: rgba(48, 209, 88, 0.14);
+      --ep-rose: #ff453a;
+      --ep-rose-soft: rgba(255, 69, 58, 0.14);
+      --ep-amber: #ffd60a;
+      --ep-amber-soft: rgba(255, 214, 10, 0.14);
+      --ep-text: #f5f5f7;
+      --ep-sec: #c7c7cc;
+      --ep-muted: #8e8e93;
+      --ep-scrim: rgba(0, 0, 0, 0.44);
+      --ep-shadow: -8px 0 28px rgba(0, 0, 0, 0.48);
       --ep-font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
       --ep-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
       font-family: var(--ep-font);
@@ -806,58 +807,68 @@
       color: var(--ep-text);
     }
 
+    /* Apple HIG Light Mode (systemGroupedBackground + accessible green) */
     .ep-root.ep-theme-light {
-      --ep-bg: #f6f5f1;
-      --ep-bar: #fcfbf8;
+      --ep-bg: #f2f2f7;
+      --ep-bar: #f9f9fb;
       --ep-card: #ffffff;
-      --ep-card-hover: #eeece5;
-      --ep-border: #dedcd4;
-      --ep-border-strong: #c8c5bb;
-      --ep-cyan: #3f693a;
-      --ep-cyan-soft: rgba(63, 105, 58, 0.12);
-      --ep-mint: #4a7840;
-      --ep-mint-soft: rgba(74, 120, 64, 0.12);
-      --ep-rose: #b44343;
-      --ep-rose-soft: rgba(180, 67, 67, 0.10);
-      --ep-amber: #9e711d;
-      --ep-amber-soft: rgba(158, 113, 29, 0.12);
-      --ep-text: #161614;
-      --ep-sec: #3e3d39;
-      --ep-muted: #6a6861;
-      --ep-scrim: rgba(20, 20, 18, 0.28);
-      --ep-shadow: -8px 0 24px rgba(20, 20, 18, 0.14);
+      --ep-card-hover: #e5e5ea;
+      --ep-border: rgba(60, 60, 67, 0.18);
+      --ep-border-strong: rgba(60, 60, 67, 0.28);
+      --ep-cyan: #248a3d;
+      --ep-cyan-soft: rgba(52, 199, 89, 0.14);
+      --ep-mint: #248a3d;
+      --ep-mint-soft: rgba(52, 199, 89, 0.14);
+      --ep-rose: #d70015;
+      --ep-rose-soft: rgba(255, 59, 48, 0.12);
+      --ep-amber: #b25000;
+      --ep-amber-soft: rgba(255, 204, 0, 0.18);
+      --ep-text: #000000;
+      --ep-sec: #3c3c43;
+      --ep-muted: #636366;
+      --ep-scrim: rgba(0, 0, 0, 0.22);
+      --ep-shadow: -8px 0 26px rgba(0, 0, 0, 0.12);
     }
 
-    /* Optional Frosted Glass mode (toggle OFF = Matte default) */
+    /* Optional Apple-inspired Frosted Glass mode (OFF = Matte default) */
+    .ep-root.ep-glass {
+      --ep-scrim: rgba(0, 0, 0, 0.10);
+    }
     .ep-root.ep-glass .ep-sidebar,
     .ep-root.ep-glass .ep-edge-btn {
-      background: rgba(22, 22, 21, 0.72);
-      -webkit-backdrop-filter: blur(20px) saturate(145%);
-      backdrop-filter: blur(20px) saturate(145%);
-      border-color: rgba(255, 255, 255, 0.10);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), -10px 0 30px rgba(0, 0, 0, 0.36);
+      background: linear-gradient(155deg, rgba(44, 44, 48, 0.62) 0%, rgba(20, 20, 22, 0.54) 100%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      backdrop-filter: blur(28px) saturate(180%);
+      border-color: rgba(255, 255, 255, 0.20);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 1px 0 0 rgba(255, 255, 255, 0.08), -12px 0 32px rgba(0, 0, 0, 0.36);
     }
     .ep-root.ep-glass .ep-sb-hdr,
     .ep-root.ep-glass .ep-sb-ftr {
-      background: rgba(18, 18, 17, 0.56);
+      background: rgba(28, 28, 30, 0.42);
+      border-color: rgba(255, 255, 255, 0.14);
     }
     .ep-root.ep-glass .ep-card {
-      background: rgba(34, 34, 32, 0.60);
-      border-color: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+    .ep-root.ep-glass.ep-theme-light {
+      --ep-scrim: rgba(0, 0, 0, 0.06);
     }
     .ep-root.ep-glass.ep-theme-light .ep-sidebar,
     .ep-root.ep-glass.ep-theme-light .ep-edge-btn {
-      background: rgba(248, 247, 243, 0.74);
-      border-color: rgba(22, 22, 20, 0.10);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70), -10px 0 28px rgba(20, 20, 18, 0.14);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.68) 0%, rgba(242, 242, 247, 0.58) 100%);
+      border-color: rgba(255, 255, 255, 0.72);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), -10px 0 28px rgba(0, 0, 0, 0.12);
     }
     .ep-root.ep-glass.ep-theme-light .ep-sb-hdr,
     .ep-root.ep-glass.ep-theme-light .ep-sb-ftr {
-      background: rgba(255, 255, 255, 0.58);
+      background: rgba(255, 255, 255, 0.48);
+      border-color: rgba(0, 0, 0, 0.08);
     }
     .ep-root.ep-glass.ep-theme-light .ep-card {
-      background: rgba(255, 255, 255, 0.66);
-      border-color: rgba(22, 22, 20, 0.08);
+      background: rgba(255, 255, 255, 0.54);
+      border-color: rgba(255, 255, 255, 0.70);
     }
     @media (prefers-reduced-transparency: reduce) {
       .ep-root.ep-glass .ep-sidebar,
@@ -871,22 +882,21 @@
       }
     }
 
-    /* Vertical right-edge docked EP pill (Android) */
+    /* Vertical floating EP pill inset 10px off the right edge to avoid Android back gesture */
     .ep-edge-btn {
       position: fixed;
-      right: 0;
+      right: 10px;
       top: 50%;
       transform: translateY(-50%);
       z-index: 999990;
       display: inline-flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
-      padding: 9px 6px;
-      min-width: 30px;
+      gap: 7px;
+      padding: 10px 7px;
+      min-width: 36px;
       border: 1px solid var(--ep-border-strong);
-      border-right: none;
-      border-radius: 10px 0 0 10px;
+      border-radius: 14px;
       background: var(--ep-bar);
       color: var(--ep-text);
       font-family: var(--ep-font);
@@ -1341,7 +1351,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.0 Analyze QoL Cards */
+    /* v3.7.1 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1507,7 +1517,7 @@
     }
     .ep-toggle-row:active { transform: scale(0.99); }
     .ep-toggle-row input {
-      accent-color: #6E9C66;
+      accent-color: #30D158;
       width: 16px;
       height: 16px;
       flex-shrink: 0;
@@ -1703,7 +1713,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.0</span>
+          <span class="ep-ver">v3.7.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1809,7 +1819,7 @@
           <div class="ep-chip-row c3">
             <button type="button" class="ep-chip" id="ep-qt-thr">Threat</button>
             <button type="button" class="ep-chip" id="ep-qt-eng">Alt #1</button>
-            <button type="button" class="ep-chip" id="ep-qt-pill">EP Eval</button>
+
           </div>
 
           <!-- Recent Eval Log -->
@@ -1872,10 +1882,7 @@
             </select>
           </div>
 
-          <label class="ep-toggle-row">
-            <span>Mini Readout on EP Pill</span>
-            <input type="checkbox" id="ep-pill-readout" ${settings.showPillReadout ? 'checked' : ''}>
-          </label>
+
           <label class="ep-toggle-row">
             <span>Frosted Glass UI</span>
             <input type="checkbox" id="ep-glass-mode" ${settings.glassMode ? 'checked' : ''}>
@@ -1903,7 +1910,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.0</div>
+          <div class="ep-about-sec">EvalPulse v3.7.1</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1919,10 +1926,11 @@
 
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
-            <li><span class="ep-swatch" style="background:#6E9C66;"></span><b>Forest Green:</b> Recommended move for selected style</li>
+            <li><span class="ep-swatch" style="background:#30D158;"></span><b>Forest Green:</b> Recommended move for selected style</li>
             <li><span class="ep-swatch" style="background:#9DB895;"></span><b>Sage:</b> Stockfish #1 engine line (Alt #1)</li>
-            <li><span class="ep-swatch" style="background:#D96C6C;"></span><b>Coral dashed:</b> Opponent threat / reply</li>
-            <li><span class="ep-swatch" style="background:#D4A44A;"></span><b>Numbered dashed:</b> Forced-mate premove sequence (visual guide only)</li>
+            <li><span class="ep-swatch" style="background:#FF453A;"></span><b>Coral dashed:</b> Opponent threat / reply</li>
+            <li><span class="ep-swatch" style="background:#FFD60A;"></span><b>Numbered dashed:</b> Forced-mate premove sequence (visual guide only)</li>
+            <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">!</span><b>Corner SVG badge:</b> On-board move classification (Brilliant, Great, Tricky, Blunder, etc.)</li>
           </ul>
 
@@ -1941,7 +1949,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.0</span>
+        <span>v3.7.1</span>
       </div>
     </aside>
   `;
@@ -2060,7 +2068,6 @@
   function updateQuickChips() {
     $('ep-qt-thr')?.classList.toggle('act', settings.showThreat);
     $('ep-qt-eng')?.classList.toggle('act', settings.showEngineLine);
-    $('ep-qt-pill')?.classList.toggle('act', settings.showPillReadout);
     const activeElo = settings.isMaxElo ? 3200 : settings.elo;
     document.querySelectorAll('#ep-elo-presets .ep-chip').forEach(btn => {
       btn.classList.toggle('act', parseInt(btn.dataset.elo, 10) === activeElo);
@@ -2287,7 +2294,7 @@
     bg.setAttribute('width', '38');
     bg.setAttribute('height', '38');
     bg.setAttribute('rx', '10');
-    bg.setAttribute('fill', color || '#6E9C66');
+    bg.setAttribute('fill', color || '#30D158');
     bg.setAttribute('stroke', '#181818');
     bg.setAttribute('stroke-width', '3');
     g.appendChild(bg);
@@ -2379,10 +2386,10 @@
     svg.setAttribute('viewBox', '0 0 800 800');
     svg.setAttribute('aria-hidden', 'true');
     svg.innerHTML = `<defs>
-      <marker id="ep-arr-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#6E9C66"/></marker>
+      <marker id="ep-arr-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#30D158"/></marker>
       <marker id="ep-arr-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#9DB895"/></marker>
-      <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#D96C6C"/></marker>
-      <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#D4A44A"/></marker>
+      <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FF453A"/></marker>
+      <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FFD60A"/></marker>
     </defs>`;
 
     function addArrow(uci, color, markerId, width, dashed, opacity) {
@@ -2418,7 +2425,7 @@
         txt.setAttribute('x', bx.toFixed(1));
         txt.setAttribute('y', (by + 5).toFixed(1));
         txt.setAttribute('text-anchor', 'middle');
-        txt.setAttribute('fill', '#D4A44A');
+        txt.setAttribute('fill', '#FFD60A');
         txt.setAttribute('font-family', 'ui-monospace, monospace');
         txt.setAttribute('font-size', '18');
         txt.setAttribute('font-weight', '800');
@@ -2433,7 +2440,7 @@
     if (matePvLine && matePvLine.length > 2) {
       let stepNum = 2;
       for (let i = 2; i < matePvLine.length && stepNum <= 4; i += 2) {
-        const mc = addArrow(matePvLine[i], '#D4A44A', 'ep-arr-p', 8, true, 0.55);
+        const mc = addArrow(matePvLine[i], '#FFD60A', 'ep-arr-p', 8, true, 0.55);
         if (mc) {
           const cg = document.createElementNS(svgNS, 'g');
           const cx = mc.x1;
@@ -2443,13 +2450,13 @@
           circ.setAttribute('cy', cy.toFixed(1));
           circ.setAttribute('r', '15');
           circ.setAttribute('fill', '#181818');
-          circ.setAttribute('stroke', '#D4A44A');
+          circ.setAttribute('stroke', '#FFD60A');
           circ.setAttribute('stroke-width', '2.5');
           const lbl = document.createElementNS(svgNS, 'text');
           lbl.setAttribute('x', cx.toFixed(1));
           lbl.setAttribute('y', (cy + 5.5).toFixed(1));
           lbl.setAttribute('text-anchor', 'middle');
-          lbl.setAttribute('fill', '#D4A44A');
+          lbl.setAttribute('fill', '#FFD60A');
           lbl.setAttribute('font-family', 'ui-monospace, monospace');
           lbl.setAttribute('font-size', '15');
           lbl.setAttribute('font-weight', '800');
@@ -2466,10 +2473,10 @@
       addArrow(engineTop, '#9DB895', 'ep-arr-m', 10, false, 0.85);
     }
     if (settings.showThreat && threat) {
-      addArrow(threat, '#D96C6C', 'ep-arr-r', 9, true, 0.9);
+      addArrow(threat, '#FF453A', 'ep-arr-r', 9, true, 0.9);
     }
     if (primary) {
-      addArrow(primary, '#6E9C66', 'ep-arr-c', 15, false, 0.95);
+      addArrow(primary, '#30D158', 'ep-arr-c', 15, false, 0.95);
     }
 
     if (lastMoveClass && lastMoveUci) {
@@ -2506,10 +2513,11 @@
       recordEvalHistory(`${fenState.fullMoveNumber}. ${sideTag} · ${mvShort}`, evStr, whiteCp);
 
       const moveKey = `${fenState.fullMoveNumber}:${currentSide}:${lastMoveUci || ''}`;
-      if (lastMoveUci && lastMoveSide && moveKey !== lastClassifiedKey && prevWhiteCp !== null) {
+      const baselineCp = prevWhiteCp !== null ? prevWhiteCp : 25;
+      if (lastMoveUci && lastMoveSide && moveKey !== lastClassifiedKey) {
         const cls = Core.classifyMove({
           sideMoved: lastMoveSide,
-          prevWhiteCp,
+          prevWhiteCp: baselineCp,
           currWhiteCp: whiteCp,
           elo: settings.isMaxElo ? 2800 : settings.elo,
           isBestMove: Boolean(prevBestMove && lastMoveUci === prevBestMove),
@@ -2625,10 +2633,15 @@
       const diff = Core.diffGrids(oldG, newG);
       if (diff && diff.removed && diff.added && diff.removed.length >= 1 && diff.added.length >= 1) {
         const files = 'abcdefgh';
-        const fromSq = files[diff.removed[0].c] + (8 - diff.removed[0].r);
-        const toSq = files[diff.added[0].c] + (8 - diff.added[0].r);
-        lastMoveUci = fromSq + toSq;
-        lastMoveSide = diff.addedColors.length === 1 ? diff.addedColors[0] : (currentSide === 'w' ? 'b' : 'w');
+        const movedColor = diff.addedColors.length === 1 ? diff.addedColors[0] : (currentSide === 'w' ? 'b' : 'w');
+        const addedKing = diff.added.find(x => x.pc && x.pc.toLowerCase() === 'k');
+        const removedKing = diff.removed.find(x => x.pc && x.pc.toLowerCase() === 'k' && x.color === movedColor);
+        const addItem = (addedKing && removedKing) ? addedKing : (diff.added.find(x => x.color === movedColor) || diff.added[0]);
+        const remItem = (addedKing && removedKing) ? removedKing : (diff.removed.find(x => x.color === movedColor) || diff.removed[0]);
+        if (remItem && addItem && Number.isInteger(remItem.f) && Number.isInteger(addItem.f)) {
+          lastMoveUci = files[remItem.f] + (8 - remItem.r) + files[addItem.f] + (8 - addItem.r);
+          lastMoveSide = movedColor;
+        }
       }
       if (diff.addedColors.length === 1) {
         return diff.addedColors[0] === 'w' ? 'b' : 'w';
@@ -3093,13 +3106,7 @@
       drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
     }
   };
-  $('ep-qt-pill').onclick = () => {
-    settings.showPillReadout = !settings.showPillReadout;
-    const chk = $('ep-pill-readout'); if (chk) chk.checked = settings.showPillReadout;
-    saveSettings(); updateQuickChips();
-    if (!settings.showPillReadout) setPillReadout('');
-    else if (lastCandidates.length > 0 && running) renderAnalysis(lastCandidates, !searching);
-  };
+
 
   // Numerical Input Validation Helpers
   function bindNumericInput(id, errId, field, onCommit) {
@@ -3167,16 +3174,7 @@
     saveSettings();
   };
 
-  $('ep-pill-readout').onchange = e => {
-    settings.showPillReadout = e.target.checked;
-    saveSettings();
-    updateQuickChips();
-    if (!settings.showPillReadout) {
-      setPillReadout('');
-    } else if (lastCandidates.length > 0 && running) {
-      renderAnalysis(lastCandidates, !searching);
-    }
-  };
+
 
   $('ep-glass-mode').onchange = e => {
     settings.glassMode = e.target.checked;

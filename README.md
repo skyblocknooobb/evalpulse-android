@@ -26,7 +26,7 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 * **Elo & Depth Scaling:** Calibrate search depth (`1`–`30`), target Elo (`800`–`3200 = MAX`), Threads (`1`–`4`), Hash (`16`–`256` MB), and MultiPV (`1`–`4`).
 * **On-Board Move Classification (Expected Points Model):** 11 crisp inline SVG corner badges anchored directly on the destination square of the latest move—**Brilliant (`!!`)**, **Great (`!`)**, **Tricky (`!?`)**, **Best**, **Excellent**, **Good**, **Book**, **Inaccuracy (`?!`)**, **Mistake (`?`)**, **Miss (`×`)**, and **Blunder (`??`)**—using a rating-adjusted Expected Points curve across Chess.com, Lichess, and TakeTakeTake.
 * **Forced-Mate Premove Sequence Preview:** When Stockfish finds a forced mate (`mate > 0`), faint numbered dashed follow-up arrows (`2`, `3`, `4`) outline the forced winning sequence as a visual guide only (zero auto-clicking).
-* **Matte & Frosted Glass Overlay HUD (Android & Extension):** Refined Warm Charcoal + Forest Green **Dark** theme and crisp Warm Alabaster + Forest Green **Light** theme (matching adaptive launcher icon), an optional **Frosted Glass UI** toggle (`backdrop-filter: blur(20px)`, Matte by default with reduced-transparency fallback), **Inter** variable font (`SIL OFL`, fetched automatically at CI build time for SF Pro-like legibility & tabular numbers), a slim **vertical right-edge `EP` pill** on Android (`•` / `EP` / `⇄` / `↻`), and a **fixed bottom-right clickable button** in the PC/Firefox extension. Includes **Alt #1** enabled by default, promotion/underpromotion badges (`=Q`, `=R`, `=B`, `=N`), and persistent opponent threat arrows.
+* **Matte & Frosted Glass Overlay HUD (Android & Extension):** Apple Human Interface Guidelines inspired **Dark** (`#0E0E10` / `#1C1C1E` / `#30D158`) and **Light** (`#F2F2F7` / `#FFFFFF` / `#248A3D`) themes with a matching Knight adaptive launcher icon and synced Android chrome, an optional **Frosted Glass UI** toggle (`backdrop-filter: blur(28px) saturate(180%)` with lowered scrim, Matte by default, reduced-transparency fallback), **Inter** variable font (`SIL OFL`, fetched automatically at CI build time for SF Pro-like legibility & tabular numbers), a gesture-safe inset **vertical `EP` pill** on Android (`•` / `EP` / `⇄` / `↻`), and a **fixed bottom-right clickable button** in the PC/Firefox extension. Includes **Alt #1** enabled by default, promotion/underpromotion badges (`=Q`, `=R`, `=B`, `=N`), and persistent opponent threat arrows.
 * **Performance & Battery Control:** Uses `requestAnimationFrame`-throttled eval-bar and pill updates, move-list text caching, lazy Stockfish startup scoped to the active tab, and automatic `onPause()` stopping when backgrounded.
 
 ## Download & Installation
@@ -39,13 +39,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.0-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.7.1-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.0-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.7.1-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 

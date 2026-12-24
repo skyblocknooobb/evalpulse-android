@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.0 Core & Regression Tests');
+console.log('EvalPulse v3.7.1 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.0');
+  assert.strictEqual(Core.VERSION, '3.7.1');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.0');
+  assert.strictEqual(manifest.version, '3.7.1');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -456,6 +456,27 @@ test('CI workflow fetches Inter variable font (SIL OFL) for Android and extensio
   const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build.yml'), 'utf8');
   assert.ok(wf.includes('Inter-4.1.zip'));
   assert.ok(wf.includes('InterVariable.woff2'));
+});
+
+
+test('sidebar.js uses diffGrids .f property (never .c) and removes EP pill readout toggles', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'sidebar.js'), 'utf8');
+  assert.ok(!sb.includes('diff.removed[0].c'), 'Bug: found diff.removed[0].c instead of .f');
+  assert.ok(sb.includes('remItem.f') && sb.includes('addItem.f'), 'Expected .f file index usage');
+  assert.ok(!sb.includes('id="ep-pill-readout"'), 'Expected Mini Readout checkbox removed');
+  assert.ok(!sb.includes('id="ep-qt-pill"'), 'Expected EP Eval quick chip removed');
+  assert.ok(sb.includes('=N</span><b>Badge:</b> Explicit promotion piece'), 'Expected promotion legend restored');
+});
+
+test('MainActivity.kt matches Apple HIG Dark palette (no old navy/cyan chrome)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const kt = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'java', 'com', 'skyblocknooobb', 'evalpulse', 'MainActivity.kt'), 'utf8');
+  assert.ok(!kt.includes('#101622'), 'Old navy background remains in MainActivity.kt');
+  assert.ok(!kt.includes('#22d3ee'), 'Old neon cyan remains in MainActivity.kt');
+  assert.ok(kt.includes('#30D158'), 'Expected Apple systemGreen in MainActivity.kt');
 });
 
 if (process.exitCode) {

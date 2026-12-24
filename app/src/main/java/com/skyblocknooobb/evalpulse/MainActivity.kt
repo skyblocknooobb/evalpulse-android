@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.7.0"
+        private const val APP_VERSION = "3.7.1"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 
@@ -86,18 +86,18 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = Color.parseColor("#101622")
-        window.navigationBarColor = Color.parseColor("#101622")
+        window.statusBarColor = Color.parseColor("#0E0E10")
+        window.navigationBarColor = Color.parseColor("#0E0E10")
 
         content = FrameLayout(this)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = ColorStateList.valueOf(Color.parseColor("#22d3ee"))
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#30D158"))
             visibility = View.INVISIBLE
         }
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#101622"))
+            setBackgroundColor(Color.parseColor("#0E0E10"))
         }
 
         pages.forEachIndexed { index, page ->
@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#181818"))
+                setBackgroundColor(Color.parseColor("#0E0E10"))
                 fitsSystemWindows = true
                 addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
                 addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(index: Int): WebView = WebView(this).apply {
-        setBackgroundColor(Color.parseColor("#181818"))
+        setBackgroundColor(Color.parseColor("#0E0E10"))
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
@@ -255,10 +255,10 @@ class MainActivity : AppCompatActivity() {
 
         pages.forEachIndexed { i, page ->
             page.web?.visibility = if (page.web === web) View.VISIBLE else View.GONE
-            page.tab.setTextColor(Color.parseColor(if (i == index) "#22d3ee" else "#94a3b8"))
+            page.tab.setTextColor(Color.parseColor(if (i == index) "#30D158" else "#8E8E93"))
             page.tab.background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor(if (i == index) "#1c2536" else "#101622"))
+                setColor(Color.parseColor(if (i == index) "#1C1C1E" else "#0E0E10"))
             }
         }
     }
