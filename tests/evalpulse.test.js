@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.6.6 Core & Regression Tests');
+console.log('EvalPulse v3.6.7 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.6.6');
+  assert.strictEqual(Core.VERSION, '3.6.7');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.6.6');
+  assert.strictEqual(manifest.version, '3.6.7');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -409,6 +409,18 @@ test('TakeTakeTake 8. a3 full game parses all 15 plies (not frozen at ply 2)', (
   assert.strictEqual(st.plyCount, 15);
   assert.strictEqual(st.side, 'b');
   assert.strictEqual(st.fen, 'r1bqkbnr/ppp2ppp/2n5/4p3/2P5/P1N2N2/1P1PBPPP/R1BQ1RK1 b kq - 0 8');
+});
+
+
+test('CI workflow includes tag-triggered GitHub Release step and README.md', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const rootDir = path.join(__dirname, '..');
+  const wf = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'build.yml'), 'utf8');
+  assert.ok(wf.includes('softprops/action-gh-release@v2'));
+  assert.ok(wf.includes('contents: write'));
+  assert.ok(wf.includes('tags: [ "v*" ]'));
+  assert.ok(fs.existsSync(path.join(rootDir, 'README.md')));
 });
 
 if (process.exitCode) {

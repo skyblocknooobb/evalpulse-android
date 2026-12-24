@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV366Injected) return;
+  if (window.__epV367Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV366Injected = true;
+  window.__epV367Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -75,6 +75,10 @@
       manualFlipOverride = null;
       manualFlipGameKey = '';
       autoDetectedTttFlip = null;
+    lastMoveListRaw = '';
+    lastParsedMoves = [];
+    lastOpeningName = '';
+    lastOpeningStyle = '';
       return null;
     }
     return manualFlipOverride;
@@ -278,6 +282,8 @@
       return document.querySelector('wc-chess-board');
     },
     isFlipped(board) {
+      const mFlip = getActiveManualFlip();
+      if (mFlip !== null) return mFlip;
       return Boolean(board && board.classList.contains('flipped'));
     },
     getGrid(board) {
@@ -332,6 +338,8 @@
       return document.querySelector('cg-board');
     },
     isFlipped(board) {
+      const mFlip = getActiveManualFlip();
+      if (mFlip !== null) return mFlip;
       const wrap = board && (board.closest('.cg-wrap') || board.closest('cg-container') || board.parentElement);
       return Boolean(wrap && wrap.classList.contains('orientation-black'));
     },
@@ -733,7 +741,7 @@
   // Styles (v3.3 Sidebar Aesthetic + Light/Dark Themes + Subtle Animations)
   // =========================================================================
   const css = document.createElement('style');
-  css.id = 'ep-v366-style';
+  css.id = 'ep-v367-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -831,6 +839,24 @@
       display: none;
     }
     .ep-edge-readout.vis { display: inline; }
+    .ep-pill-act {
+      background: transparent;
+      border: 0;
+      padding: 2px 3px;
+      margin: 0;
+      color: var(--ep-muted);
+      font-family: var(--ep-mono);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      touch-action: manipulation;
+    }
+    .ep-pill-act:active { opacity: 0.6; transform: scale(0.92); }
 
     .ep-dot {
       width: 8px;
@@ -1228,7 +1254,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.6.6 Analyze QoL Cards */
+    /* v3.6.7 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1573,11 +1599,13 @@
   }
 
   root.innerHTML = `
-    <button type="button" class="ep-edge-btn" id="ep-edge-btn" aria-label="Open EvalPulse Sidebar (drag vertically to move)">
+    <div role="button" tabindex="0" class="ep-edge-btn" id="ep-edge-btn" aria-label="Open EvalPulse Sidebar (drag vertically to move)">
       <span class="ep-dot" id="ep-edge-dot"></span>
       <span>EP</span>
       <span class="ep-edge-readout" id="ep-edge-readout"></span>
-    </button>
+      <button type="button" class="ep-pill-act" id="ep-pill-flip" title="Flip board orientation" aria-label="Flip board orientation">⇄</button>
+      <button type="button" class="ep-pill-act" id="ep-pill-reset" title="Re-sync board" aria-label="Re-sync board">↻</button>
+    </div>
 
     <div class="ep-scrim" id="ep-scrim"></div>
 
@@ -1588,7 +1616,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.6.6</span>
+          <span class="ep-ver">v3.6.7</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1781,7 +1809,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.6.6</div>
+          <div class="ep-about-sec">EvalPulse v3.6.7</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ARM64 Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. No autoplay, no Review mode, and no human-mimicking timing or blunder simulation.
           </div>
@@ -1818,7 +1846,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.6.6</span>
+        <span>v3.6.7</span>
       </div>
     </aside>
   `;
@@ -2623,6 +2651,7 @@
   let lastTouchOpenTs = 0;
 
   edgeBtn.addEventListener('pointerdown', e => {
+    if (e.target && e.target.closest && e.target.closest('.ep-pill-act')) return;
     const r = edgeBtn.getBoundingClientRect();
     pillDrag = {
       id: e.pointerId,
@@ -2665,7 +2694,8 @@
   }
   edgeBtn.addEventListener('pointerup', finishPillDrag);
   edgeBtn.addEventListener('pointercancel', finishPillDrag);
-  edgeBtn.addEventListener('click', () => {
+  edgeBtn.addEventListener('click', e => {
+    if (e && e.target && e.target.closest && e.target.closest('.ep-pill-act')) return;
     if (Date.now() - lastTouchOpenTs < 400) return;
     setSidebarOpen(true);
   });
@@ -2692,6 +2722,22 @@
   $('ep-orient-btn').onclick = flipBoardOrientation;
   const hdrFlipBtn = $('ep-header-flip-btn');
   if (hdrFlipBtn) hdrFlipBtn.onclick = flipBoardOrientation;
+  const pillFlipBtn = $('ep-pill-flip');
+  if (pillFlipBtn) {
+    pillFlipBtn.addEventListener('pointerdown', e => e.stopPropagation());
+    pillFlipBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      flipBoardOrientation();
+    });
+  }
+  const pillResetBtn = $('ep-pill-reset');
+  if (pillResetBtn) {
+    pillResetBtn.addEventListener('pointerdown', e => e.stopPropagation());
+    pillResetBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      resyncBoard();
+    });
+  }
 
   $('ep-theme-btn').onclick = () => {
     settings.theme = root.classList.contains('ep-theme-light') ? 'dark' : 'light';
