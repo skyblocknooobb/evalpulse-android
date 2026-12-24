@@ -325,7 +325,20 @@
       return { cand: top, note: `${p.name}: Top line` };
     }
 
-    let best = { cand: top, score: -Infinity, note: `${p.name}: Top line` };
+    // Elo-scaled max cp gap: tighter at 2600+, more expressive at club Elo
+    const baseMaxGap = getPersonalityMaxGapCp(elo);
+    const enemyKingPos = (() => {
+      if (!grid) return null;
+      const target = playerColor === 'w' ? 'k' : 'K';
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          if (grid[r] && grid[r][f] === target) return { r, f };
+        }
+      }
+      return null;
+    })();
+
+    let best = { cand: top, score: top.cp, note: `${p.name}: Top line` };
 
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
@@ -337,55 +350,84 @@
       const ff = parsed.fromFile;
       const tf = parsed.toFile;
       const pc = (grid && grid[fr] && grid[fr][ff] ? grid[fr][ff] : 'p').toLowerCase();
-      const isCap = Boolean(grid && grid[tr] && grid[tr][tf]);
+      const targetPc = (grid && grid[tr] && grid[tr][tf]) ? grid[tr][tf].toLowerCase() : null;
+      const isCap = Boolean(targetPc);
       const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
       const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
+      const isDeep = playerColor === 'w' ? (tr <= 3) : (tr >= 4);
       const isPromo = parsed.isPromotion;
+      const isCastle = pc === 'k' && Math.abs(tf - ff) === 2;
+      const distToKing = enemyKingPos ? (Math.abs(tr - enemyKingPos.r) + Math.abs(tf - enemyKingPos.f)) : 8;
+      const nearEnemyKing = distToKing <= 3;
 
+      let mult = 1.0;
       let bonus = 0;
       let note = '';
 
-      if (p.id === 'kasparov') {
-        if (drop > 90) continue;
+      if (p.id === 'tal') {
+        mult = 1.55;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCap) bonus += 55;
+        if (nearEnemyKing) bonus += 60;
+        if (isDeep && isFwd) bonus += 40;
+        if (isPromo) bonus += 75;
+        if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 18;
+        note = nearEnemyKing ? 'Tal: Attacking king zone' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative');
+      } else if (p.id === 'kasparov') {
+        mult = 1.25;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCenter) bonus += 42;
         if (isFwd) bonus += 35;
-        if (isCap || isPromo) bonus += 40;
-        if (isCenter) bonus += 25;
-        note = 'Kasparov: Dynamic initiative';
-      } else if (p.id === 'tal') {
-        if (drop > 125) continue;
-        if (isCap || isPromo) bonus += 50;
-        if (isFwd) bonus += 35;
-        if (isCenter) bonus += 25;
-        note = 'Tal: Sharp initiative';
+        if (isCap) bonus += 30;
+        if (pc === 'r' || pc === 'q' || isPromo) bonus += 25;
+        note = isCenter ? 'Kasparov: Central dominance' : 'Kasparov: Dynamic initiative';
       } else if (p.id === 'magnus') {
-        if (drop > 65) continue;
-        if (pc === 'k' || pc === 'r' || isCenter) bonus += 35;
-        note = 'Magnus: Endgame & squeeze';
+        mult = 0.85;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCenter) bonus += 32;
+        if (!isCap && !isDeep) bonus += 28;
+        if (pc === 'k' || pc === 'r' || isCastle) bonus += 34;
+        note = isCastle ? 'Magnus: King safety first' : 'Magnus: Endgame squeeze';
       } else if (p.id === 'fischer') {
-        if (drop > 55) continue;
-        if (isCenter) bonus += 40;
-        if (pc === 'b' || pc === 'n') bonus += 25;
+        mult = 0.80;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCenter) bonus += 48;
+        if (pc === 'b' || pc === 'n') bonus += 32;
+        if (isCastle) bonus += 28;
         note = 'Fischer: Classical central play';
       } else if (p.id === 'karpov') {
-        if (drop > 65) continue;
-        if (!isCap && isCenter) bonus += 45;
+        mult = 0.90;
+        if (drop > baseMaxGap * mult) continue;
+        if (!isCap) bonus += 40;
+        if (isCenter) bonus += 30;
+        if (isCastle || pc === 'p') bonus += 22;
         note = 'Karpov: Prophylactic restriction';
       } else if (p.id === 'trickster') {
-        if (drop > 115) continue;
-        if (pc === 'n' || pc === 'q' || isPromo) bonus += 45;
-        note = 'Trickster: Tactical complications';
+        mult = 1.45;
+        if (drop > baseMaxGap * mult) continue;
+        if (pc === 'n') bonus += 58;
+        if (pc === 'q' || isPromo) bonus += 36;
+        if (nearEnemyKing) bonus += 30;
+        note = pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications';
       } else if (p.id === 'bullet') {
-        if (drop > 95) continue;
-        if (isCap || isFwd || isPromo) bonus += 40;
-        note = 'Bullet: Practical tempo move';
+        mult = 1.30;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCap) bonus += 45;
+        if (isFwd) bonus += 32;
+        if (isCastle || isPromo) bonus += 38;
+        note = 'Bullet: Fast forcing tempo';
       } else {
-        if (drop > 85) continue;
-        if (pc === 'n' || pc === 'b' || isCenter) bonus += 30;
-        note = 'Human: Natural development';
+        mult = 1.10;
+        if (drop > baseMaxGap * mult) continue;
+        if (isCastle) bonus += 45;
+        if (pc === 'n' || pc === 'b') bonus += 34;
+        if (isCenter) bonus += 26;
+        note = isCastle ? 'Human: Safe castling' : 'Human: Natural development';
       }
 
-      if (c.cp + bonus > best.score) {
-        best = { cand: c, score: c.cp + bonus, note };
+      const scored = c.cp + bonus - (i === 0 ? 0 : 4);
+      if (scored > best.score) {
+        best = { cand: c, score: scored, note };
       }
     }
 
@@ -936,79 +978,198 @@
   }
 
 
-  /**
-   * Convert centipawn score (from side-to-move perspective) to Expected Points [0..1].
-   * Uses a rating-adjusted logistic curve inspired by Chess.com's Expected Points model.
-   */
-  function cpToExpectedPoints(cp, elo = 1500) {
-    if (!Number.isFinite(cp)) return 0.5;
-    const clampedElo = Math.max(600, Math.min(3200, Number(elo) || 1500));
-    // Higher-rated players convert smaller edges more reliably (steeper slope)
-    const k = 0.0028 + ((clampedElo - 600) / 2600) * 0.0022;
-    return 1 / (1 + Math.exp(-k * cp));
+  function cloneGrid(grid) {
+    return grid.map(row => row.slice());
   }
 
-  const MOVE_CLASSES = {
-    brilliant:  { key: 'brilliant',  label: 'Brilliant',  short: '!!', color: '#1BADA6' },
-    great:      { key: 'great',      label: 'Great',      short: '!',  color: '#5B8BB4' },
-    tricky:     { key: 'tricky',     label: 'Tricky',     short: '!?', color: '#8E63B5' },
-    best:       { key: 'best',       label: 'Best',       short: '★',  color: '#769656' },
-    excellent:  { key: 'excellent',  label: 'Excellent',  short: '✓',  color: '#7FA650' },
-    good:       { key: 'good',       label: 'Good',       short: '✓',  color: '#8EA66B' },
-    book:       { key: 'book',       label: 'Book',       short: 'B',  color: '#A88865' },
-    inaccuracy: { key: 'inaccuracy', label: 'Inaccuracy', short: '?!', color: '#E0B03C' },
-    mistake:    { key: 'mistake',    label: 'Mistake',    short: '?',  color: '#E08233' },
-    miss:       { key: 'miss',       label: 'Miss',       short: '×',  color: '#D9534F' },
-    blunder:    { key: 'blunder',    label: 'Blunder',    short: '??', color: '#CA3431' }
-  };
+  function applyUciToGrid(grid, uci) {
+    const p = parseUciMove(uci);
+    if (!p || !grid) return null;
+    const ng = cloneGrid(grid);
+    const fr = 7 - p.fromRank;
+    const ff = p.fromFile;
+    const tr = 7 - p.toRank;
+    const tf = p.toFile;
+    const pc = ng[fr][ff];
+    if (!pc) return null;
+    // Handle castling rook shift
+    if (pc.toLowerCase() === 'k' && Math.abs(tf - ff) === 2) {
+      if (tf === 6) {
+        ng[tr][5] = ng[tr][7];
+        ng[tr][7] = null;
+      } else if (tf === 2) {
+        ng[tr][3] = ng[tr][0];
+        ng[tr][0] = null;
+      }
+    }
+    // Handle en passant capture
+    if (pc.toLowerCase() === 'p' && ff !== tf && !ng[tr][tf]) {
+      ng[fr][tf] = null;
+    }
+    ng[fr][ff] = null;
+    if (p.isPromotion && p.promoPiece) {
+      ng[tr][tf] = pc === pc.toUpperCase() ? p.promoPiece.toUpperCase() : p.promoPiece.toLowerCase();
+    } else {
+      ng[tr][tf] = pc;
+    }
+    return ng;
+  }
+
+  function isSquareAttacked(grid, tr, tf, byColor) {
+    const isUp = byColor === 'w';
+    const pawnChar = isUp ? 'P' : 'p';
+    const pawnDir = isUp ? 1 : -1;
+    if (tr + pawnDir >= 0 && tr + pawnDir < 8) {
+      if (tf - 1 >= 0 && grid[tr + pawnDir][tf - 1] === pawnChar) return true;
+      if (tf + 1 < 8 && grid[tr + pawnDir][tf + 1] === pawnChar) return true;
+    }
+    const nChar = isUp ? 'N' : 'n';
+    const nOff = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    for (let i = 0; i < nOff.length; i++) {
+      const r = tr + nOff[i][0], f = tf + nOff[i][1];
+      if (r >= 0 && r < 8 && f >= 0 && f < 8 && grid[r][f] === nChar) return true;
+    }
+    const kChar = isUp ? 'K' : 'k';
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let df = -1; df <= 1; df++) {
+        if (!dr && !df) continue;
+        const r = tr + dr, f = tf + df;
+        if (r >= 0 && r < 8 && f >= 0 && f < 8 && grid[r][f] === kChar) return true;
+      }
+    }
+    const dirs = [
+      [[-1,0],[1,0],[0,-1],[0,1], isUp ? 'R' : 'r', isUp ? 'Q' : 'q'],
+      [[-1,-1],[-1,1],[1,-1],[1,1], isUp ? 'B' : 'b', isUp ? 'Q' : 'q']
+    ];
+    for (let g = 0; g < dirs.length; g++) {
+      const entry = dirs[g];
+      const p1 = entry[4], p2 = entry[5];
+      for (let d = 0; d < 4; d++) {
+        const dr = entry[d][0], df = entry[d][1];
+        let r = tr + dr, f = tf + df;
+        while (r >= 0 && r < 8 && f >= 0 && f < 8) {
+          const sq = grid[r][f];
+          if (sq) {
+            if (sq === p1 || sq === p2) return true;
+            break;
+          }
+          r += dr;
+          f += df;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isKingInCheck(grid, color) {
+    const kChar = color === 'w' ? 'K' : 'k';
+    const opp = color === 'w' ? 'b' : 'w';
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        if (grid[r][f] === kChar) return isSquareAttacked(grid, r, f, opp);
+      }
+    }
+    return false;
+  }
 
   /**
-   * Chess.com-style 11-label move classifier based on Expected Points loss.
-   * Accepts white-perspective cp before and after the move, plus tactical flags.
+   * Returns true ONLY if sideToMove has strictly 1 legal move on grid
+   * (no alternate king escape, block, or capture).
    */
-  function classifyMove(opts) {
-    if (!opts || typeof opts !== 'object') return null;
-    if (opts.isBookMove) return Object.assign({}, MOVE_CLASSES.book, { epLoss: 0 });
+  function countLegalMoves(grid, sideToMove, cap = 2) {
+    if (!grid) return 0;
+    const isW = sideToMove === 'w';
+    let count = 0;
+    const tryMove = (fr, ff, tr, tf) => {
+      const target = grid[tr][tf];
+      if (target && ((target === target.toUpperCase()) === isW)) return false;
+      const ng = cloneGrid(grid);
+      ng[tr][tf] = ng[fr][ff];
+      ng[fr][ff] = null;
+      if (!isKingInCheck(ng, sideToMove)) {
+        count++;
+        return count >= cap;
+      }
+      return false;
+    };
 
-    const side = opts.sideMoved === 'b' ? 'b' : 'w';
-    const elo = Number(opts.elo) || 1500;
-    const prevWhiteCp = Number.isFinite(opts.prevWhiteCp) ? opts.prevWhiteCp : 0;
-    const currWhiteCp = Number.isFinite(opts.currWhiteCp) ? opts.currWhiteCp : 0;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const pc = grid[r][f];
+        if (!pc || ((pc === pc.toUpperCase()) !== isW)) continue;
+        const low = pc.toLowerCase();
+        if (low === 'p') {
+          const dir = isW ? -1 : 1;
+          const startR = isW ? 6 : 1;
+          const nr = r + dir;
+          if (nr >= 0 && nr < 8) {
+            if (!grid[nr][f]) {
+              if (tryMove(r, f, nr, f)) return count;
+              if (r === startR && !grid[nr + dir][f]) {
+                if (tryMove(r, f, nr + dir, f)) return count;
+              }
+            }
+            for (const df of [-1, 1]) {
+              const nf = f + df;
+              if (nf >= 0 && nf < 8 && grid[nr][nf] && ((grid[nr][nf] === grid[nr][nf].toUpperCase()) !== isW)) {
+                if (tryMove(r, f, nr, nf)) return count;
+              }
+            }
+          }
+        } else if (low === 'n') {
+          for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+            const nr = r + dr, nf = f + df;
+            if (nr >= 0 && nr < 8 && nf >= 0 && nf < 8 && tryMove(r, f, nr, nf)) return count;
+          }
+        } else if (low === 'k') {
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let df = -1; df <= 1; df++) {
+              if (!dr && !df) continue;
+              const nr = r + dr, nf = f + df;
+              if (nr >= 0 && nr < 8 && nf >= 0 && nf < 8 && tryMove(r, f, nr, nf)) return count;
+            }
+          }
+        } else {
+          const dirs = [];
+          if (low === 'r' || low === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+          if (low === 'b' || low === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+          for (const [dr, df] of dirs) {
+            let nr = r + dr, nf = f + df;
+            while (nr >= 0 && nr < 8 && nf >= 0 && nf < 8) {
+              const sq = grid[nr][nf];
+              if (!sq) {
+                if (tryMove(r, f, nr, nf)) return count;
+              } else {
+                if ((sq === sq.toUpperCase()) !== isW) {
+                  if (tryMove(r, f, nr, nf)) return count;
+                }
+                break;
+              }
+              nr += dr;
+              nf += df;
+            }
+          }
+        }
+      }
+    }
+    return count;
+  }
 
-    const prevSideCp = side === 'b' ? -prevWhiteCp : prevWhiteCp;
-    const currSideCp = side === 'b' ? -currWhiteCp : currWhiteCp;
-
-    const prevEp = cpToExpectedPoints(prevSideCp, elo);
-    const currEp = cpToExpectedPoints(currSideCp, elo);
-    const epLoss = Math.max(0, Number((prevEp - currEp).toFixed(4)));
-
-    // Special positive classifications
-    if (opts.isSacrifice && epLoss <= 0.035 && currSideCp >= -80 && prevSideCp < 450) {
-      return Object.assign({}, MOVE_CLASSES.brilliant, { epLoss });
+  function getForcedMatePremoveSteps(grid, pvLine, playerColor) {
+    if (!grid || !Array.isArray(pvLine) || pvLine.length < 3) return [];
+    const oppColor = playerColor === 'w' ? 'b' : 'w';
+    let cur = cloneGrid(grid);
+    const steps = [];
+    for (let i = 0; i + 2 < pvLine.length && steps.length < 3; i += 2) {
+      cur = applyUciToGrid(cur, pvLine[i]);
+      if (!cur) break;
+      // Only treat the follow-up as a forced premove if opponent has STRICTLY 1 legal move
+      if (countLegalMoves(cur, oppColor, 2) !== 1) break;
+      cur = applyUciToGrid(cur, pvLine[i + 1]);
+      if (!cur) break;
+      steps.push(pvLine[i + 2]);
     }
-    if (opts.isOnlyGoodMove && epLoss <= 0.025 && currSideCp >= -100) {
-      return Object.assign({}, MOVE_CLASSES.great, { epLoss });
-    }
-    // Critical swing (turning losing->equal or equal->winning)
-    if (epLoss <= 0.02 && ((prevSideCp <= -150 && currSideCp >= -60) || (prevSideCp <= 80 && currSideCp >= 180))) {
-      return Object.assign({}, MOVE_CLASSES.great, { epLoss });
-    }
-    // Tricky (added Dec 2026): Good/Inaccuracy with tactical threat or sacrifice, not a retreat/recapture
-    if (!opts.isRetreatOrRecapture && (opts.isTacticalThreat || opts.isSacrifice) && epLoss > 0.02 && epLoss <= 0.11 && currSideCp >= -150) {
-      return Object.assign({}, MOVE_CLASSES.tricky, { epLoss });
-    }
-    if (opts.isBestMove || epLoss === 0) {
-      return Object.assign({}, MOVE_CLASSES.best, { epLoss: 0 });
-    }
-    // Miss: failed to punish a huge tactical chance (had big advantage, dropped back toward even)
-    if (opts.prevBestWasMissed && prevSideCp >= 200 && epLoss >= 0.12 && currSideCp >= -100) {
-      return Object.assign({}, MOVE_CLASSES.miss, { epLoss });
-    }
-    if (epLoss <= 0.02) return Object.assign({}, MOVE_CLASSES.excellent, { epLoss });
-    if (epLoss <= 0.05) return Object.assign({}, MOVE_CLASSES.good, { epLoss });
-    if (epLoss <= 0.10) return Object.assign({}, MOVE_CLASSES.inaccuracy, { epLoss });
-    if (epLoss <= 0.20) return Object.assign({}, MOVE_CLASSES.mistake, { epLoss });
-    return Object.assign({}, MOVE_CLASSES.blunder, { epLoss });
+    return steps;
   }
 
   function getPersonalityMaxGapCp(elo) {
@@ -1030,7 +1191,7 @@
   }
 
   const api = {
-    VERSION: '3.7.1',
+    VERSION: '3.7.2',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1058,9 +1219,9 @@
     detectOpeningInfo,
     computeAltArrowOpacity,
     sanitizeSitePrefs,
-    cpToExpectedPoints,
-    MOVE_CLASSES,
-    classifyMove,
+    applyUciToGrid,
+    countLegalMoves,
+    getForcedMatePremoveSteps,
     getPersonalityMaxGapCp
   };
 

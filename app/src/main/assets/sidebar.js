@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV371Injected) return;
+  if (window.__epV372Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV371Injected = true;
+  window.__epV372Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -68,13 +68,6 @@
   let lastOpeningStyle = '';
   const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
   let lastMoveListRaw = '';
-  let prevWhiteCp = null;
-  let prevBestMove = null;
-  let prevBookHit = false;
-  let lastMoveUci = null;
-  let lastMoveSide = null;
-  let lastMoveClass = null;
-  let lastClassifiedKey = '';
   let lastParsedMoves = [];
 
   function getActiveManualFlip() {
@@ -84,13 +77,6 @@
       manualFlipGameKey = '';
       autoDetectedTttFlip = null;
     lastMoveListRaw = '';
-    prevWhiteCp = null;
-    prevBestMove = null;
-    prevBookHit = false;
-    lastMoveUci = null;
-    lastMoveSide = null;
-    lastMoveClass = null;
-    lastClassifiedKey = '';
     lastParsedMoves = [];
     lastOpeningName = '';
     lastOpeningStyle = '';
@@ -771,7 +757,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v371-style';
+  css.id = 'ep-v372-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -852,6 +838,20 @@
       border-color: rgba(255, 255, 255, 0.14);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
     }
+    .ep-root.ep-glass .ep-pos-stat,
+    .ep-root.ep-glass .ep-fen-row,
+    .ep-root.ep-glass .ep-chip,
+    .ep-root.ep-glass .ep-mini-btn,
+    .ep-root.ep-glass .ep-flip-btn,
+    .ep-root.ep-glass .ep-reload-btn,
+    .ep-root.ep-glass #ep-orient-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+    .ep-root.ep-glass .ep-chip.act {
+      background: rgba(48, 209, 88, 0.22);
+      border-color: rgba(48, 209, 88, 0.55);
+    }
     .ep-root.ep-glass.ep-theme-light {
       --ep-scrim: rgba(0, 0, 0, 0.06);
     }
@@ -869,6 +869,16 @@
     .ep-root.ep-glass.ep-theme-light .ep-card {
       background: rgba(255, 255, 255, 0.54);
       border-color: rgba(255, 255, 255, 0.70);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-pos-stat,
+    .ep-root.ep-glass.ep-theme-light .ep-fen-row,
+    .ep-root.ep-glass.ep-theme-light .ep-chip,
+    .ep-root.ep-glass.ep-theme-light .ep-mini-btn,
+    .ep-root.ep-glass.ep-theme-light .ep-flip-btn,
+    .ep-root.ep-glass.ep-theme-light .ep-reload-btn,
+    .ep-root.ep-glass.ep-theme-light #ep-orient-btn {
+      background: rgba(255, 255, 255, 0.62);
+      border-color: rgba(0, 0, 0, 0.10);
     }
     @media (prefers-reduced-transparency: reduce) {
       .ep-root.ep-glass .ep-sidebar,
@@ -1201,12 +1211,12 @@
     .ep-reload-btn.spin svg { animation: epSpin 0.45s ease; }
     .ep-flip-btn {
       height: 36px;
-      padding: 0 9px;
+      padding: 0 10px;
       flex-shrink: 0;
       border-radius: 8px;
-      border: 1px solid var(--ep-border);
+      border: 1px solid var(--ep-border-strong);
       background: var(--ep-card);
-      color: var(--ep-sec);
+      color: var(--ep-text);
       font-family: var(--ep-mono);
       font-size: 13px;
       font-weight: 700;
@@ -1351,7 +1361,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.1 Analyze QoL Cards */
+    /* v3.7.2 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1713,7 +1723,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.1</span>
+          <span class="ep-ver">v3.7.2</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1805,13 +1815,14 @@
           </div>
 
           <!-- Quick Strength Presets -->
-          <div class="ep-chip-row" id="ep-elo-presets" style="flex-wrap:wrap;">
+          <div class="ep-chip-row" id="ep-elo-presets">
             <button type="button" class="ep-chip" data-elo="800">800</button>
             <button type="button" class="ep-chip" data-elo="1200">1200</button>
             <button type="button" class="ep-chip" data-elo="1500">1500</button>
             <button type="button" class="ep-chip" data-elo="1800">1800</button>
             <button type="button" class="ep-chip" data-elo="2100">2100</button>
             <button type="button" class="ep-chip" data-elo="2400">2400</button>
+            <button type="button" class="ep-chip" data-elo="2800">2800</button>
             <button type="button" class="ep-chip" data-elo="3200">Max</button>
           </div>
 
@@ -1819,7 +1830,7 @@
           <div class="ep-chip-row c3">
             <button type="button" class="ep-chip" id="ep-qt-thr">Threat</button>
             <button type="button" class="ep-chip" id="ep-qt-eng">Alt #1</button>
-
+            <button type="button" class="ep-chip" id="ep-qt-auto">Auto-Start</button>
           </div>
 
           <!-- Recent Eval Log -->
@@ -1910,7 +1921,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.1</div>
+          <div class="ep-about-sec">EvalPulse v3.7.2</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1926,12 +1937,11 @@
 
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
-            <li><span class="ep-swatch" style="background:#30D158;"></span><b>Forest Green:</b> Recommended move for selected style</li>
-            <li><span class="ep-swatch" style="background:#9DB895;"></span><b>Sage:</b> Stockfish #1 engine line (Alt #1)</li>
-            <li><span class="ep-swatch" style="background:#FF453A;"></span><b>Coral dashed:</b> Opponent threat / reply</li>
-            <li><span class="ep-swatch" style="background:#FFD60A;"></span><b>Numbered dashed:</b> Forced-mate premove sequence (visual guide only)</li>
+            <li><span class="ep-swatch" style="background:#30D158;"></span><b>Green:</b> Recommended move for selected style</li>
+            <li><span class="ep-swatch" style="background:#F5A623;"></span><b>Amber:</b> Stockfish #1 engine line (Alt #1)</li>
+            <li><span class="ep-swatch" style="background:#FF453A;"></span><b>Red dashed:</b> Opponent threat / reply</li>
+            <li><span class="ep-swatch" style="background:#FFD60A;"></span><b>Numbered dashed:</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
-            <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">!</span><b>Corner SVG badge:</b> On-board move classification (Brilliant, Great, Tricky, Blunder, etc.)</li>
           </ul>
 
           <div class="ep-about-sec">Board DOM Diagnostic</div>
@@ -1949,7 +1959,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.1</span>
+        <span>v3.7.2</span>
       </div>
     </aside>
   `;
@@ -2068,6 +2078,7 @@
   function updateQuickChips() {
     $('ep-qt-thr')?.classList.toggle('act', settings.showThreat);
     $('ep-qt-eng')?.classList.toggle('act', settings.showEngineLine);
+    $('ep-qt-auto')?.classList.toggle('act', settings.autoStart);
     const activeElo = settings.isMaxElo ? 3200 : settings.elo;
     document.querySelectorAll('#ep-elo-presets .ep-chip').forEach(btn => {
       btn.classList.toggle('act', parseInt(btn.dataset.elo, 10) === activeElo);
@@ -2105,7 +2116,6 @@
         const info = Core.detectOpeningInfo
           ? Core.detectOpeningInfo(lastParsedMoves)
           : { name: Core.detectOpeningName(lastParsedMoves), style: '' };
-        prevBookHit = Boolean(info && info.name);
         if (info && info.name) {
           lastOpeningName = info.name;
           lastOpeningStyle = info.style || '';
@@ -2286,94 +2296,19 @@
     lastArrowRenderKey = '';
   }
 
-  function buildClassificationGlyph(svgNS, key, bx, by, color) {
-    const g = document.createElementNS(svgNS, 'g');
-    const bg = document.createElementNS(svgNS, 'rect');
-    bg.setAttribute('x', (bx - 19).toFixed(1));
-    bg.setAttribute('y', (by - 19).toFixed(1));
-    bg.setAttribute('width', '38');
-    bg.setAttribute('height', '38');
-    bg.setAttribute('rx', '10');
-    bg.setAttribute('fill', color || '#30D158');
-    bg.setAttribute('stroke', '#181818');
-    bg.setAttribute('stroke-width', '3');
-    g.appendChild(bg);
-
-    const addPath = (d, fill, stroke, sw) => {
-      const p = document.createElementNS(svgNS, 'path');
-      p.setAttribute('d', d);
-      p.setAttribute('fill', fill || 'none');
-      if (stroke) {
-        p.setAttribute('stroke', stroke);
-        p.setAttribute('stroke-width', String(sw || 3.4));
-        p.setAttribute('stroke-linecap', 'round');
-        p.setAttribute('stroke-linejoin', 'round');
-      }
-      g.appendChild(p);
-    };
-    const addCircle = (cx, cy, r, fill) => {
-      const c = document.createElementNS(svgNS, 'circle');
-      c.setAttribute('cx', cx.toFixed(1));
-      c.setAttribute('cy', cy.toFixed(1));
-      c.setAttribute('r', String(r));
-      c.setAttribute('fill', fill);
-      g.appendChild(c);
-    };
-
-    const W = '#FFFFFF';
-    if (key === 'brilliant') {
-      addPath(`M${bx-6},${by-10} L${bx-6},${by+2}`, 'none', W, 4);
-      addCircle(bx - 6, by + 9, 2.3, W);
-      addPath(`M${bx+6},${by-10} L${bx+6},${by+2}`, 'none', W, 4);
-      addCircle(bx + 6, by + 9, 2.3, W);
-    } else if (key === 'great') {
-      addPath(`M${bx},${by-10} L${bx},${by+2}`, 'none', W, 4.4);
-      addCircle(bx, by + 9, 2.6, W);
-    } else if (key === 'tricky') {
-      addPath(`M${bx-7},${by-10} L${bx-7},${by+2}`, 'none', W, 3.6);
-      addCircle(bx - 7, by + 9, 2.1, W);
-      addPath(`M${bx+1},${by-6} C${bx+1},${by-11} ${bx+10},${by-11} ${bx+10},${by-5} C${bx+10},${by-1} ${bx+5},${by} ${bx+5},${by+3}`, 'none', W, 3.2);
-      addCircle(bx + 5, by + 9, 2.1, W);
-    } else if (key === 'best') {
-      addPath(`M${bx},${by-10} L${bx+3.2},${by-3.2} L${bx+10.5},${by-2.4} L${bx+5},${by+2.8} L${bx+6.5},${by+10} L${bx},${by+6.4} L${bx-6.5},${by+10} L${bx-5},${by+2.8} L${bx-10.5},${by-2.4} L${bx-3.2},${by-3.2} Z`, W);
-    } else if (key === 'excellent' || key === 'good') {
-      addPath(`M${bx-9},${by+1} L${bx-2.5},${by+8} L${bx+10},${by-7}`, 'none', W, 4.2);
-    } else if (key === 'book') {
-      addPath(`M${bx-10},${by-6} L${bx-1},${by-8} L${bx-1},${by+8} L${bx-10},${by+6} Z`, 'none', W, 2.6);
-      addPath(`M${bx+10},${by-6} L${bx+1},${by-8} L${bx+1},${by+8} L${bx+10},${by+6} Z`, 'none', W, 2.6);
-    } else if (key === 'inaccuracy') {
-      addPath(`M${bx-10},${by-6} C${bx-10},${by-11} ${bx-2},${by-11} ${bx-2},${by-5} C${bx-2},${by-1} ${bx-6},${by} ${bx-6},${by+3}`, 'none', W, 3.0);
-      addCircle(bx - 6, by + 9, 2.0, W);
-      addPath(`M${bx+6},${by-10} L${bx+6},${by+2}`, 'none', W, 3.5);
-      addCircle(bx + 6, by + 9, 2.0, W);
-    } else if (key === 'mistake') {
-      addPath(`M${bx-6},${by-6} C${bx-6},${by-11} ${bx+6},${by-11} ${bx+6},${by-4} C${bx+6},${by} ${bx},${by+1} ${bx},${by+4}`, 'none', W, 3.8);
-      addCircle(bx, by + 10, 2.4, W);
-    } else if (key === 'miss') {
-      addPath(`M${bx-7},${by-7} L${bx+7},${by+7} M${bx+7},${by-7} L${bx-7},${by+7}`, 'none', W, 4.0);
-    } else if (key === 'blunder') {
-      addPath(`M${bx-10},${by-6} C${bx-10},${by-10} ${bx-3},${by-10} ${bx-3},${by-4.5} C${bx-3},${by-1.5} ${bx-6.5},${by-0.5} ${bx-6.5},${by+2.5}`, 'none', W, 3.0);
-      addCircle(bx - 6.5, by + 8.5, 1.9, W);
-      addPath(`M${bx+3},${by-6} C${bx+3},${by-10} ${bx+10},${by-10} ${bx+10},${by-4.5} C${bx+10},${by-1.5} ${bx+6.5},${by-0.5} ${bx+6.5},${by+2.5}`, 'none', W, 3.0);
-      addCircle(bx + 6.5, by + 8.5, 1.9, W);
-    }
-    return g;
-  }
-
-  function drawArrows(primary, engineTop, threat, flipped, matePvLine) {
-    const classKey = (lastMoveClass && lastMoveUci) ? `${lastMoveClass.key}:${lastMoveUci}` : '';
-    const mateKey = (matePvLine && matePvLine.length > 2) ? matePvLine.slice(0, 6).join(',') : '';
-    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${flipped ? 1 : 0}|${classKey}|${mateKey}`;
+  function drawArrows(primary, engineTop, threat, flipped, forcedMateSteps) {
+    const mateKey = (forcedMateSteps && forcedMateSteps.length > 0) ? forcedMateSteps.join(',') : '';
+    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${flipped ? 1 : 0}|${mateKey}`;
     const existing = document.getElementById('ep-arrow-svg');
     if (existing && renderKey === lastArrowRenderKey) return;
 
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
-    activeArrows = { primary, engineTop, threat, flipped, matePvLine: matePvLine || null };
+    activeArrows = { primary, engineTop, threat, flipped, forcedMateSteps: forcedMateSteps || null };
     lastArrowRenderKey = renderKey;
 
     const board = ADAPTER.getBoard();
     if (!board) return;
-    if (!primary && !engineTop && !(settings.showThreat && threat) && !classKey) return;
+    if (!primary && !engineTop && !(settings.showThreat && threat)) return;
 
     const pos = window.getComputedStyle(board).position;
     if (pos === 'static') {
@@ -2387,14 +2322,26 @@
     svg.setAttribute('aria-hidden', 'true');
     svg.innerHTML = `<defs>
       <marker id="ep-arr-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#30D158"/></marker>
-      <marker id="ep-arr-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#9DB895"/></marker>
+      <marker id="ep-arr-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#F5A623"/></marker>
       <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FF453A"/></marker>
       <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FFD60A"/></marker>
     </defs>`;
 
-    function addArrow(uci, color, markerId, width, dashed, opacity) {
+    function addArrow(uci, color, markerId, width, dashed, opacity, casing) {
       const c = Core.computeArrowCoords(uci, flipped);
       if (!c) return null;
+      if (casing) {
+        const bgLine = document.createElementNS(svgNS, 'line');
+        bgLine.setAttribute('x1', c.x1.toFixed(1));
+        bgLine.setAttribute('y1', c.y1.toFixed(1));
+        bgLine.setAttribute('x2', c.x2.toFixed(1));
+        bgLine.setAttribute('y2', c.y2.toFixed(1));
+        bgLine.setAttribute('stroke', 'rgba(0, 0, 0, 0.55)');
+        bgLine.setAttribute('stroke-width', String(width + 6));
+        bgLine.setAttribute('stroke-linecap', 'round');
+        if (dashed) bgLine.setAttribute('stroke-dasharray', '14 12');
+        svg.appendChild(bgLine);
+      }
       const line = document.createElementNS(svgNS, 'line');
       line.setAttribute('x1', c.x1.toFixed(1));
       line.setAttribute('y1', c.y1.toFixed(1));
@@ -2437,24 +2384,23 @@
       return c;
     }
 
-    if (matePvLine && matePvLine.length > 2) {
-      let stepNum = 2;
-      for (let i = 2; i < matePvLine.length && stepNum <= 4; i += 2) {
-        const mc = addArrow(matePvLine[i], '#FFD60A', 'ep-arr-p', 8, true, 0.55);
+    // Strictly forced-only mate premove follow-up arrows (opponent has 1 legal reply)
+    if (forcedMateSteps && forcedMateSteps.length > 0) {
+      for (let i = 0; i < forcedMateSteps.length; i++) {
+        const stepNum = i + 2;
+        const mc = addArrow(forcedMateSteps[i], '#FFD60A', 'ep-arr-p', 8, true, 0.72, true);
         if (mc) {
           const cg = document.createElementNS(svgNS, 'g');
-          const cx = mc.x1;
-          const cy = mc.y1;
           const circ = document.createElementNS(svgNS, 'circle');
-          circ.setAttribute('cx', cx.toFixed(1));
-          circ.setAttribute('cy', cy.toFixed(1));
+          circ.setAttribute('cx', mc.x1.toFixed(1));
+          circ.setAttribute('cy', mc.y1.toFixed(1));
           circ.setAttribute('r', '15');
-          circ.setAttribute('fill', '#181818');
+          circ.setAttribute('fill', '#141416');
           circ.setAttribute('stroke', '#FFD60A');
           circ.setAttribute('stroke-width', '2.5');
           const lbl = document.createElementNS(svgNS, 'text');
-          lbl.setAttribute('x', cx.toFixed(1));
-          lbl.setAttribute('y', (cy + 5.5).toFixed(1));
+          lbl.setAttribute('x', mc.x1.toFixed(1));
+          lbl.setAttribute('y', (mc.y1 + 5.5).toFixed(1));
           lbl.setAttribute('text-anchor', 'middle');
           lbl.setAttribute('fill', '#FFD60A');
           lbl.setAttribute('font-family', 'ui-monospace, monospace');
@@ -2465,27 +2411,17 @@
           cg.appendChild(lbl);
           svg.appendChild(cg);
         }
-        stepNum++;
       }
     }
 
     if (settings.showEngineLine && engineTop && engineTop !== primary) {
-      addArrow(engineTop, '#9DB895', 'ep-arr-m', 10, false, 0.85);
+      addArrow(engineTop, '#F5A623', 'ep-arr-m', 12, false, 0.95, true);
     }
     if (settings.showThreat && threat) {
-      addArrow(threat, '#FF453A', 'ep-arr-r', 9, true, 0.9);
+      addArrow(threat, '#FF453A', 'ep-arr-r', 9, true, 0.92, false);
     }
     if (primary) {
-      addArrow(primary, '#30D158', 'ep-arr-c', 15, false, 0.95);
-    }
-
-    if (lastMoveClass && lastMoveUci) {
-      const mc = Core.computeArrowCoords(lastMoveUci, flipped);
-      if (mc) {
-        const bx = Math.max(22, Math.min(778, mc.txCenter + 28));
-        const by = Math.max(22, Math.min(778, mc.tyCenter - 28));
-        svg.appendChild(buildClassificationGlyph(svgNS, lastMoveClass.key, bx, by, lastMoveClass.color));
-      }
+      addArrow(primary, '#30D158', 'ep-arr-c', 15, false, 0.96, true);
     }
 
     board.appendChild(svg);
@@ -2511,30 +2447,12 @@
       const sideTag = currentSide === 'w' ? 'W' : 'B';
       const mvShort = Core.formatMoveDisplay(top.move, false).replace(' → ', '→');
       recordEvalHistory(`${fenState.fullMoveNumber}. ${sideTag} · ${mvShort}`, evStr, whiteCp);
-
-      const moveKey = `${fenState.fullMoveNumber}:${currentSide}:${lastMoveUci || ''}`;
-      const baselineCp = prevWhiteCp !== null ? prevWhiteCp : 25;
-      if (lastMoveUci && lastMoveSide && moveKey !== lastClassifiedKey) {
-        const cls = Core.classifyMove({
-          sideMoved: lastMoveSide,
-          prevWhiteCp: baselineCp,
-          currWhiteCp: whiteCp,
-          elo: settings.isMaxElo ? 2800 : settings.elo,
-          isBestMove: Boolean(prevBestMove && lastMoveUci === prevBestMove),
-          isBookMove: prevBookHit
-        });
-        if (cls) {
-          lastMoveClass = cls;
-          lastClassifiedKey = moveKey;
-        }
-      }
-      prevWhiteCp = whiteCp;
-      prevBestMove = top.move;
     }
 
-    const matePvLine = (top.mate !== null && top.mate > 0 && top.pvLine && top.pvLine.length > 2)
-      ? top.pvLine
-      : null;
+    const curGrid = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
+    const forcedMateSteps = (top.mate !== null && top.mate > 0 && top.pvLine && top.pvLine.length > 2 && Core.getForcedMatePremoveSteps)
+      ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor)
+      : [];
 
     if (currentSide === playerColor) {
       updateTurnBadge('you');
@@ -2558,7 +2476,7 @@
         ? `Threat: ${Core.formatMoveDisplay(threatMove, false)}`
         : '';
 
-      drawArrows(chosen.move, top.move, threatMove, flipped, matePvLine);
+      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps);
     } else {
       updateTurnBadge('opp');
       const oppThreat = top.move || predictedReply || lastThreatMove || null;
@@ -2631,18 +2549,6 @@
     if (Core.gridToPlacement(newG) === Core.START_PLACEMENT) return 'w';
     if (oldG) {
       const diff = Core.diffGrids(oldG, newG);
-      if (diff && diff.removed && diff.added && diff.removed.length >= 1 && diff.added.length >= 1) {
-        const files = 'abcdefgh';
-        const movedColor = diff.addedColors.length === 1 ? diff.addedColors[0] : (currentSide === 'w' ? 'b' : 'w');
-        const addedKing = diff.added.find(x => x.pc && x.pc.toLowerCase() === 'k');
-        const removedKing = diff.removed.find(x => x.pc && x.pc.toLowerCase() === 'k' && x.color === movedColor);
-        const addItem = (addedKing && removedKing) ? addedKing : (diff.added.find(x => x.color === movedColor) || diff.added[0]);
-        const remItem = (addedKing && removedKing) ? removedKing : (diff.removed.find(x => x.color === movedColor) || diff.removed[0]);
-        if (remItem && addItem && Number.isInteger(remItem.f) && Number.isInteger(addItem.f)) {
-          lastMoveUci = files[remItem.f] + (8 - remItem.r) + files[addItem.f] + (8 - addItem.r);
-          lastMoveSide = movedColor;
-        }
-      }
       if (diff.addedColors.length === 1) {
         return diff.addedColors[0] === 'w' ? 'b' : 'w';
       }
@@ -2675,7 +2581,7 @@
 
       if ((activeArrows.primary || activeArrows.threat) && !document.getElementById('ep-arrow-svg')) {
         lastArrowRenderKey = '';
-        drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
+        drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
       }
       scheduleSync();
     });
@@ -2691,7 +2597,7 @@
         if (!running) return;
         if (activeArrows.primary || activeArrows.threat) {
           lastArrowRenderKey = '';
-          drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
+          drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
         }
         if (SITE === 'lichess.org' || SITE === 'taketaketake.com') {
           scheduleSync();
@@ -3103,7 +3009,7 @@
     saveSettings(); updateQuickChips();
     lastArrowRenderKey = '';
     if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
     }
   };
 
@@ -3181,6 +3087,15 @@
     applyTheme();
     saveSettings();
   };
+  const qtAuto = $('ep-qt-auto');
+  if (qtAuto) {
+    qtAuto.onclick = () => {
+      settings.autoStart = !settings.autoStart;
+      const chk = $('ep-autostart'); if (chk) chk.checked = settings.autoStart;
+      saveSettings();
+      updateQuickChips();
+    };
+  }
   $('ep-autostart').onchange = e => {
     settings.autoStart = e.target.checked;
     saveSettings();
@@ -3194,7 +3109,7 @@
     if (lastCandidates.length > 0) {
       renderAnalysis(lastCandidates, !searching);
     } else if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
     }
   };
 
@@ -3204,7 +3119,7 @@
     updateQuickChips();
     lastArrowRenderKey = '';
     if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.matePvLine);
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
     }
   };
 

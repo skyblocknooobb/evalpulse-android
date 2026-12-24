@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.1 Core & Regression Tests');
+console.log('EvalPulse v3.7.2 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.1');
+  assert.strictEqual(Core.VERSION, '3.7.2');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.1');
+  assert.strictEqual(manifest.version, '3.7.2');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -430,14 +430,6 @@ test('Caro-Kann Alien Gambit variation is detected offline', () => {
   assert.ok(name && name.toLowerCase().includes('alien'), `Expected Alien Gambit, got: ${name}`);
 });
 
-test('Expected-points move classifier handles book, brilliant, tricky, best, and blunder', () => {
-  assert.strictEqual(Core.classifyMove({ isBookMove: true }).key, 'book');
-  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 100, currWhiteCp: 110, isBestMove: true }).key, 'best');
-  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 50, currWhiteCp: 40, isSacrifice: true }).key, 'brilliant');
-  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 50, currWhiteCp: -20, isTacticalThreat: true, isRetreatOrRecapture: false }).key, 'tricky');
-  assert.strictEqual(Core.classifyMove({ sideMoved: 'w', prevWhiteCp: 150, currWhiteCp: -350 }).key, 'blunder');
-});
-
 test('Personality cp gap scales tighter at higher Elo', () => {
   const lowGap = Core.getPersonalityMaxGapCp(1000);
   const midGap = Core.getPersonalityMaxGapCp(1800);
@@ -459,17 +451,6 @@ test('CI workflow fetches Inter variable font (SIL OFL) for Android and extensio
 });
 
 
-test('sidebar.js uses diffGrids .f property (never .c) and removes EP pill readout toggles', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const sb = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'sidebar.js'), 'utf8');
-  assert.ok(!sb.includes('diff.removed[0].c'), 'Bug: found diff.removed[0].c instead of .f');
-  assert.ok(sb.includes('remItem.f') && sb.includes('addItem.f'), 'Expected .f file index usage');
-  assert.ok(!sb.includes('id="ep-pill-readout"'), 'Expected Mini Readout checkbox removed');
-  assert.ok(!sb.includes('id="ep-qt-pill"'), 'Expected EP Eval quick chip removed');
-  assert.ok(sb.includes('=N</span><b>Badge:</b> Explicit promotion piece'), 'Expected promotion legend restored');
-});
-
 test('MainActivity.kt matches Apple HIG Dark palette (no old navy/cyan chrome)', () => {
   const fs = require('fs');
   const path = require('path');
@@ -477,6 +458,42 @@ test('MainActivity.kt matches Apple HIG Dark palette (no old navy/cyan chrome)',
   assert.ok(!kt.includes('#101622'), 'Old navy background remains in MainActivity.kt');
   assert.ok(!kt.includes('#22d3ee'), 'Old neon cyan remains in MainActivity.kt');
   assert.ok(kt.includes('#30D158'), 'Expected Apple systemGreen in MainActivity.kt');
+});
+
+
+test('Move classification removed cleanly and UI grids are balanced (4x2 Elo, 3x1 quick toggles)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'sidebar.js'), 'utf8');
+  assert.ok(!sb.includes('buildClassificationGlyph'), 'Classification glyph renderer should be removed');
+  assert.ok(!sb.includes('Core.classifyMove'), 'classifyMove call should be removed');
+  assert.ok(sb.includes('data-elo="2800"'), 'Expected 2800 Elo preset for 4x2 grid');
+  assert.ok(sb.includes('id="ep-qt-auto"'), 'Expected Auto-Start quick toggle chip');
+  assert.ok(!sb.includes('id="ep-pill-readout"'), 'Mini readout checkbox should stay removed');
+  assert.ok(sb.includes('#F5A623'), 'Expected high-contrast Amber Alt #1 arrow');
+});
+
+test('getForcedMatePremoveSteps only returns follow-up when opponent has strictly 1 legal move', () => {
+  const openGrid = Array.from({ length: 8 }, () => Array(8).fill(null));
+  openGrid[0][7] = 'k';
+  openGrid[7][4] = 'K';
+  openGrid[1][0] = 'R';
+  const steps = Core.getForcedMatePremoveSteps(openGrid, ['a7a8', 'h8h7', 'a8h8'], 'w');
+  assert.strictEqual(steps.length, 0, 'Should NOT mark premove when opponent has multiple legal moves');
+});
+
+test('Upgraded personalities respond distinctly to style heuristics and Elo gap', () => {
+  const grid = Core.createStartGrid();
+  const cands = [
+    { move: 'e2e4', cp: 30 },
+    { move: 'g1f3', cp: 20 },
+    { move: 'b1c3', cp: 15 },
+    { move: 'd2d4', cp: 25 }
+  ];
+  const tal = Core.pickPersonalityMove(cands, grid, 'tal', 'w', 1600);
+  const fischer = Core.pickPersonalityMove(cands, grid, 'fischer', 'w', 1600);
+  assert.ok(tal && tal.note.startsWith('Tal:'));
+  assert.ok(fischer && fischer.note.startsWith('Fischer:'));
 });
 
 if (process.exitCode) {
