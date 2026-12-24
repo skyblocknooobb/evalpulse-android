@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.2 Core & Regression Tests');
+console.log('EvalPulse v3.7.3 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.2');
+  assert.strictEqual(Core.VERSION, '3.7.3');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.2');
+  assert.strictEqual(manifest.version, '3.7.3');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {

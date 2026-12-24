@@ -38,13 +38,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.2-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.7.3-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.2-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.7.3-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 
@@ -86,3 +86,4 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 * **Wrapper Source Code:** The app wrapper source code (`app/src/main/java/...`, WebView integration scripts, `evalpulse-core.js`, `sidebar.js`, and `extension/`) is licensed under the **MIT License**.
 * **Stockfish Engine & Binary Distribution:** On Android, `libstockfish19.so` is taken from the **unmodified** official [Stockfish 19](https://github.com/official-stockfish/Stockfish) release (`sf_19` tag), downloaded directly by `.github/workflows/build.yml`. No patches are applied to the engine source. Binary distributions of EvalPulse bundle this engine and therefore constitute a combined work governed by the **GNU General Public License v3.0 (GPLv3)**.
+* **Launcher Icon:** Classic Staunton knight silhouette from the [cburnett chess set](https://commons.wikimedia.org/wiki/File:Chess_nlt45.svg) by Colin M.L. Burnett (BSD 3-Clause / GPL).

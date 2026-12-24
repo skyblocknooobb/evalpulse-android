@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV372Injected) return;
+  if (window.__epV373Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV372Injected = true;
+  window.__epV373Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -757,7 +757,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v372-style';
+  css.id = 'ep-v373-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1361,7 +1361,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.2 Analyze QoL Cards */
+    /* v3.7.3 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1723,7 +1723,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.2</span>
+          <span class="ep-ver">v3.7.3</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1921,7 +1921,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.2</div>
+          <div class="ep-about-sec">EvalPulse v3.7.3</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1959,7 +1959,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.2</span>
+        <span>v3.7.3</span>
       </div>
     </aside>
   `;
