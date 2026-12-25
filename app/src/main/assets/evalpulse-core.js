@@ -329,7 +329,107 @@
    * Deterministic personality move selector (no randomness, no blunder/panic simulation).
    * Preserves full 5-character promotion UCI strings verbatim.
    */
-  function pickPersonalityMove(list, grid, style, playerColor, elo) {
+  function isMoveOwnedBySide(grid, uci, side) {
+    if (!grid || !uci || (side !== 'w' && side !== 'b')) return true;
+    const parsed = parseUciMove(uci);
+    if (!parsed) return false;
+    const fr = 7 - parsed.fromRank;
+    const ff = parsed.fromFile;
+    const pc = grid[fr] && grid[fr][ff];
+    if (!pc) return false;
+    const isWhite = pc === pc.toUpperCase();
+    return side === 'w' ? isWhite : !isWhite;
+  }
+
+  function givesCheckFast(grid, parsed, side) {
+    if (!grid || !parsed) return false;
+    const fr = 7 - parsed.fromRank;
+    const ff = parsed.fromFile;
+    const tr = 7 - parsed.toRank;
+    const tf = parsed.toFile;
+    const pc = grid[fr] && grid[fr][ff];
+    if (!pc) return false;
+    const sim = grid.map(row => row.slice());
+    sim[fr][ff] = null;
+    if (pc.toLowerCase() === 'p' && ff !== tf && !sim[tr][tf]) {
+      sim[fr][tf] = null; // en passant capture
+    }
+    let moved = pc;
+    if (parsed.isPromotion && parsed.promo) {
+      moved = side === 'w' ? parsed.promo.toUpperCase() : parsed.promo.toLowerCase();
+    }
+    sim[tr][tf] = moved;
+    const oppKing = side === 'w' ? 'k' : 'K';
+    let kr = -1, kf = -1;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        if (sim[r][f] === oppKing) { kr = r; kf = f; break; }
+      }
+      if (kr !== -1) break;
+    }
+    if (kr === -1) return false;
+    const pt = moved.toLowerCase();
+    const dr = kr - tr;
+    const df = kf - tf;
+    if (pt === 'p') {
+      const dir = side === 'w' ? -1 : 1;
+      return dr === dir && Math.abs(df) === 1;
+    }
+    if (pt === 'n') {
+      return (Math.abs(dr) === 2 && Math.abs(df) === 1) || (Math.abs(dr) === 1 && Math.abs(df) === 2);
+    }
+    if (pt === 'k') {
+      return Math.abs(dr) <= 1 && Math.abs(df) <= 1;
+    }
+    const isDiag = Math.abs(dr) === Math.abs(df) && dr !== 0;
+    const isLine = (dr === 0 || df === 0) && (dr !== 0 || df !== 0);
+    if ((pt === 'b' && !isDiag) || (pt === 'r' && !isLine) || (pt === 'q' && !isDiag && !isLine)) {
+      return false;
+    }
+    const sr = Math.sign(dr);
+    const sf = Math.sign(df);
+    let r = tr + sr;
+    let f = tf + sf;
+    while (r !== kr || f !== kf) {
+      if (sim[r][f]) return false;
+      r += sr;
+      f += sf;
+    }
+    return true;
+  }
+
+  const PERSONALITY_OPENING_AFFINITY = {
+    tal: ['Sicilian', "King's Gambit", 'Alien', 'Evans', 'Danish', 'Fried Liver', 'Stafford', 'Benoni', 'Benko', "King's Indian", 'Alekhine', 'Vienna Gambit', 'Scotch Gambit'],
+    kasparov: ['Najdorf', "King's Indian", 'Gr\u00fcnfeld', 'Ruy Lopez', "Queen's Gambit", 'Scotch', 'Scheveningen', 'Sveshnikov', 'Nimzo-Indian'],
+    magnus: ['Catalan', 'London', 'Italian', 'English', 'R\u00e9ti', "Queen's Gambit", 'Caro-Kann', 'Berlin', 'Bogo-Indian', "Queen's Indian"],
+    fischer: ['Ruy Lopez', 'Najdorf', "King's Indian", 'Italian', "Queen's Gambit", 'Evans', 'French', "King's Gambit"],
+    karpov: ['Caro-Kann', "Queen's Gambit Declined", 'Ruy Lopez', 'English', 'Petrov', 'Slav', "Queen's Indian", 'Breyer', 'Zaitsev', 'Flohr'],
+    trickster: ['Scandinavian', 'Stafford', 'Alien', 'Vienna', 'Budapest', 'Englund', "King's Gambit", 'Alekhine', 'Danish', 'Trompowsky', 'Fried Liver', 'Smith-Morra'],
+    bullet: ['London', 'Scandinavian', 'Vienna', "King's Gambit", 'Sicilian', 'Stafford', 'Fried Liver', 'Trompowsky', 'Dutch', 'Bird'],
+    human: ['Italian', 'London', "Queen's Gambit", 'Caro-Kann', 'Ruy Lopez', 'Scotch', 'Slav', 'French']
+  };
+
+  function getOpeningAffinityScore(style, openingName, bookSan) {
+    if (!style || style === 'best') return 0;
+    const keys = PERSONALITY_OPENING_AFFINITY[style];
+    if (!keys || !keys.length) return 0;
+    const name = String(openingName || '');
+    const san = String(bookSan || '');
+    let score = 0;
+    for (let i = 0; i < keys.length; i++) {
+      if (name.includes(keys[i])) score += 3;
+    }
+    if (style === 'tal' || style === 'trickster' || style === 'bullet') {
+      if (/^(c5|d5|f4|g4|b5|f5|e5|g6|Nf6|Bc4|Qh5|Nc6|Bb5)$/.test(san)) score += 1;
+    } else if (style === 'karpov' || style === 'magnus') {
+      if (/^(c6|e6|d5|c4|Nf3|g3|Bg2|Be2|Bf4|O-O|Re1|c3|d3)$/.test(san)) score += 1;
+    } else if (style === 'fischer' || style === 'kasparov') {
+      if (/^(e4|c5|d4|Nf3|Nc3|Bb5|Bc4|Be3|Bg5|O-O)$/.test(san)) score += 1;
+    }
+    return score;
+  }
+
+  function pickPersonalityMove(list, grid, style, playerColor, elo, opts) {
     if (!Array.isArray(list) || list.length === 0) return null;
     const top = list[0];
     const p = getPersonality(style);
@@ -338,11 +438,13 @@
       return { cand: top, note: `${p.name}: Top line` };
     }
 
+    const side = (opts && (opts.sideToMove === 'w' || opts.sideToMove === 'b')) ? opts.sideToMove : (playerColor === 'b' ? 'b' : 'w');
+    const epSquare = (opts && typeof opts.epSquare === 'string' && opts.epSquare !== '-') ? opts.epSquare.toLowerCase() : null;
     // Elo-scaled max cp gap: tighter at 2600+, more expressive at club Elo
     const baseMaxGap = getPersonalityMaxGapCp(elo);
     const enemyKingPos = (() => {
       if (!grid) return null;
-      const target = playerColor === 'w' ? 'k' : 'K';
+      const target = side === 'w' ? 'k' : 'K';
       for (let r = 0; r < 8; r++) {
         for (let f = 0; f < 8; f++) {
           if (grid[r] && grid[r][f] === target) return { r, f };
@@ -362,18 +464,22 @@
       const tr = 7 - parsed.toRank;
       const ff = parsed.fromFile;
       const tf = parsed.toFile;
-      const pc = (grid && grid[fr] && grid[fr][ff] ? grid[fr][ff] : 'p').toLowerCase();
+      const rawPc = (grid && grid[fr] && grid[fr][ff]) ? grid[fr][ff] : null;
+      const pc = rawPc ? rawPc.toLowerCase() : '';
       const targetPc = (grid && grid[tr] && grid[tr][tf]) ? grid[tr][tf].toLowerCase() : null;
+      const toSq = FILE_CHARS[tf] + (parsed.toRank + 1);
+      const isEnPassant = Boolean(pc === 'p' && ff !== tf && !targetPc && (!epSquare || toSq === epSquare));
       const pieceVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-      const isCap = Boolean(targetPc);
-      const capVal = targetPc ? (pieceVals[targetPc] || 1) : 0;
-      const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
+      const isCap = Boolean(targetPc) || isEnPassant;
+      const capVal = targetPc ? (pieceVals[targetPc] || 1) : (isEnPassant ? 1 : 0);
+      const isCheck = grid ? givesCheckFast(grid, parsed, side) : false;
+      const isFwd = side === 'w' ? (tr < fr) : (tr > fr);
       const isCoreCenter = tf >= 3 && tf <= 4 && tr >= 3 && tr <= 4;
       const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
-      const isDeep = playerColor === 'w' ? (tr <= 3) : (tr >= 4);
+      const isDeep = side === 'w' ? (tr <= 3) : (tr >= 4);
       const isPromo = parsed.isPromotion;
       const isCastle = pc === 'k' && Math.abs(tf - ff) === 2;
-      const homeRank = playerColor === 'w' ? 7 : 0;
+      const homeRank = side === 'w' ? 7 : 0;
       const developsMinor = (pc === 'n' || pc === 'b') && fr === homeRank && tr !== homeRank;
       const distToKing = enemyKingPos ? (Math.abs(tr - enemyKingPos.r) + Math.abs(tf - enemyKingPos.f)) : 8;
       const nearEnemyKing = distToKing <= 3;
@@ -389,6 +495,7 @@
         if (nearEnemyKing) bonus += 72;
         if (isDeep && isFwd) bonus += 44;
         if (isPromo) bonus += 85;
+        if (isCheck) bonus += 40;
         if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 20;
         note = nearEnemyKing ? 'Tal: Attacking king zone' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative');
       } else if (p.id === 'kasparov') {
@@ -398,6 +505,7 @@
         else if (isCenter) bonus += 38;
         if (isFwd) bonus += 36;
         if (isCap) bonus += 26 + capVal * 6;
+        if (isCheck) bonus += 28;
         if (pc === 'r' || pc === 'q' || isPromo) bonus += 28;
         note = isCoreCenter ? 'Kasparov: Central dominance' : 'Kasparov: Dynamic initiative';
       } else if (p.id === 'magnus') {
@@ -434,12 +542,14 @@
         if (pc === 'n') bonus += 68;
         if (pc === 'q' || isPromo) bonus += 38;
         if (nearEnemyKing) bonus += 36;
+        if (isCheck) bonus += 22;
         if (isCap) bonus += 18 + capVal * 4;
         note = pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications';
       } else if (p.id === 'bullet') {
         mult = 1.40;
         if (drop > baseMaxGap * mult) continue;
         if (isCap) bonus += 50 + capVal * 8;
+        if (isCheck) bonus += 32;
         if (isFwd) bonus += 34;
         if (isCastle || isPromo) bonus += 44;
         if (developsMinor) bonus += 20;
@@ -1304,12 +1414,43 @@
     ["d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3", "King's Indian \u00b7 S\u00e4misch Mainline"],
     ["d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Be2 O-O Bg5", "King's Indian \u00b7 Averbakh"],
     ["d4 Nf6 c4 g6 Nf3 Bg7 g3 O-O Bg2 d6 O-O", "King's Indian \u00b7 Fianchetto"],
-    ["d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 h3", "King's Indian \u00b7 Makogonov"]
+    ["d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 h3", "King's Indian \u00b7 Makogonov"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6", "Scandinavian \u00b7 Qa5 Mainline"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qa5 d4 c6", "Scandinavian \u00b7 Qa5 c6"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qd6 d4 Nf6 Nf3 c6", "Scandinavian \u00b7 Modern Qd6"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qd8 d4 Nf6", "Scandinavian \u00b7 Retreat Qd8"],
+    ["e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6", "Scandinavian \u00b7 Modern Nf6"],
+    ["e4 d5 exd5 Nf6 Bb5+ Bd7 Bc4", "Scandinavian \u00b7 Modern Bb5+"],
+    ["e4 d5 exd5 Nf6 c4 e6", "Scandinavian \u00b7 Icelandic Gambit"],
+    ["e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4", "Vienna Gambit \u00b7 Mainline"],
+    ["e4 e5 Bc4 Nf6 d3 c6", "Bishop's Opening \u00b7 Berlin"],
+    ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5", "Italian \u00b7 Two Knights Fried Liver Setup"],
+    ["e4 c5 Nf3 Nc6 Bb5 g6", "Sicilian \u00b7 Rossolimo g6"],
+    ["e4 c5 Nf3 d6 Bb5+ Bd7", "Sicilian \u00b7 Moscow"],
+    ["e4 c5 d4 cxd4 c3 dxc3 Nxc3", "Sicilian \u00b7 Smith-Morra Gambit"],
+    ["e4 e6 d4 d5 Nd2 c5 exd5 exd5", "French \u00b7 Tarrasch Open"],
+    ["e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7", "French \u00b7 Classical"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6", "Caro-Kann \u00b7 Classical Mainline"],
+    ["e4 c6 Nc3 d5 Nf3 Bg4 h3", "Caro-Kann \u00b7 Two Knights"],
+    ["d4 d5 c4 e6 Nc3 Nf6 Nf3 Bb4", "Queen's Gambit Declined \u00b7 Ragozin"],
+    ["d4 Nf6 Bg5 Ne4 Bf4", "Trompowsky \u00b7 Mainline"],
+    ["d4 f5 g3 Nf6 Bg2 e6 Nf3", "Dutch \u00b7 Classical"],
+    ["d4 f5 c4 Nf6 g3 e6 Bg2 Be7 Nf3 O-O O-O d5", "Dutch \u00b7 Stonewall"],
+    ["d4 f5 c4 Nf6 g3 g6 Bg2 Bg7 Nf3 O-O O-O d6", "Dutch \u00b7 Leningrad"],
+    ["d4 e5 dxe5 Nc6 Nf3 Qe7", "Englund Gambit"],
+    ["f4 d5 Nf3 Nf6 e3 g6", "Bird's Opening"],
+    ["c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5 Bg2", "English \u00b7 Four Knights"],
+    ["Nf3 d5 g3 c5 Bg2 Nc6 d4", "R\u00e9ti / Gr\u00fcnfeld Transposition"],
+    ["d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6", "London System \u00b7 Classical"],
+    ["d4 d5 Bf4 c5 e3 Nc6 c3 Nf6 Nd2 Qb6", "London System \u00b7 Qb6"]
   ];
 
   const OPENING_MAP = new Map(OPENING_BOOK);
   const OPENING_NEXT_MAP = new Map();
+  const OPENING_POS_MAP = new Map();
+  const OPENING_POS_NEXT_MAP = new Map();
   for (let i = 0; i < OPENING_BOOK.length; i++) {
+    const lineName = OPENING_BOOK[i][1];
     const toks = String(OPENING_BOOK[i][0] || '').trim().split(/\s+/).map(normalizeSanToken).filter(Boolean);
     for (let j = 0; j < toks.length - 1; j++) {
       const pref = toks.slice(0, j + 1).join(' ');
@@ -1320,6 +1461,33 @@
         OPENING_NEXT_MAP.set(pref, bucket);
       }
       bucket[nxt] = (bucket[nxt] || 0) + 1;
+    }
+    const st = {
+      grid: createStartGrid(),
+      side: 'w',
+      castling: { K: true, Q: true, k: true, q: true },
+      epSquare: null,
+      halfMoveClock: 0,
+      fullMoveNumber: 1,
+      plyCount: 0
+    };
+    for (let j = 0; j < toks.length; j++) {
+      const mv = toks[j];
+      const posKeyBefore = `${gridToPlacement(st.grid)} ${st.side}`;
+      const ok = applySanMove(st, mv);
+      if (!ok) break;
+      let pBucket = OPENING_POS_NEXT_MAP.get(posKeyBefore);
+      if (!pBucket) {
+        pBucket = Object.create(null);
+        OPENING_POS_NEXT_MAP.set(posKeyBefore, pBucket);
+      }
+      pBucket[mv] = (pBucket[mv] || 0) + 1;
+      if (j === toks.length - 1) {
+        const endKey = `${gridToPlacement(st.grid)} ${st.side}`;
+        if (!OPENING_POS_MAP.has(endKey)) {
+          OPENING_POS_MAP.set(endKey, lineName);
+        }
+      }
     }
   }
 
@@ -1337,7 +1505,13 @@
       const match = OPENING_MAP.get(key);
       if (match) best = match;
     }
-    return best;
+    if (best) return best;
+    const replayed = replaySanMoves(clean);
+    if (replayed && replayed.grid) {
+      const posKey = `${gridToPlacement(replayed.grid)} ${replayed.side}`;
+      return OPENING_POS_MAP.get(posKey) || null;
+    }
+    return null;
   }
 
 
@@ -1367,7 +1541,13 @@
     const clean = moves.slice(0, 16).map(normalizeSanToken).filter(Boolean);
     if (!clean.length) return { nextMoves: [], line: '' };
     const key = clean.join(' ');
-    const bucket = OPENING_NEXT_MAP.get(key);
+    let bucket = OPENING_NEXT_MAP.get(key);
+    if (!bucket) {
+      const replayed = replaySanMoves(clean);
+      if (replayed && replayed.grid) {
+        bucket = OPENING_POS_NEXT_MAP.get(`${gridToPlacement(replayed.grid)} ${replayed.side}`) || null;
+      }
+    }
     if (!bucket) return { nextMoves: [], line: '' };
 
     const nextMoves = Object.keys(bucket)
@@ -1410,30 +1590,42 @@
     return `${pl.toUpperCase()}${isCap ? 'x' : ''}${toSq}`;
   }
 
-  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28) {
+  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28, style = 'best', openingName = '') {
     if (!Array.isArray(list) || !list.length || !grid || !Array.isArray(bookNextMoves) || !bookNextMoves.length) {
       return null;
     }
     const cleanBook = new Set(bookNextMoves.map(normalizeSanToken).filter(Boolean));
     if (!cleanBook.size) return null;
     const topCp = list[0].cp;
+    let bestPick = null;
+    let bestScore = -Infinity;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (!c || (topCp - c.cp) > maxDropCp) continue;
       const simple = uciToSimpleSan(grid, c.move);
       if (!simple) continue;
       const normSimple = normalizeSanToken(simple);
+      let matchedSan = '';
       if (cleanBook.has(normSimple)) {
-        return { cand: c, bookSan: normSimple };
-      }
-      for (const bk of cleanBook) {
-        const strippedBk = bk.replace(/^([KQRBN])[a-h1-8](x?[a-h][1-8])/, '$1$2');
-        if (strippedBk === normSimple) {
-          return { cand: c, bookSan: bk };
+        matchedSan = normSimple;
+      } else {
+        for (const bk of cleanBook) {
+          const strippedBk = bk.replace(/^([KQRBN])[a-h1-8](x?[a-h][1-8])/, '$1$2');
+          if (strippedBk === normSimple) {
+            matchedSan = bk;
+            break;
+          }
         }
       }
+      if (!matchedSan) continue;
+      const affinity = getOpeningAffinityScore(style, openingName, matchedSan);
+      const score = c.cp + affinity * 12;
+      if (!bestPick || score > bestScore) {
+        bestPick = { cand: c, bookSan: matchedSan };
+        bestScore = score;
+      }
     }
-    return null;
+    return bestPick;
   }
 
   function detectOpeningInfo(moves) {
@@ -1754,7 +1946,7 @@
   }
 
   const api = {
-    VERSION: '3.9.2',
+    VERSION: '3.9.3',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1783,6 +1975,7 @@
     getOpeningBookMoves,
     uciToSimpleSan,
     pickBookVerifiedCandidate,
+    isMoveOwnedBySide,
     computeAltArrowOpacity,
     DEFAULT_ARROW_COLORS,
     sanitizeArrowColors,

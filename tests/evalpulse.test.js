@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.2 Core & Regression Tests');
+console.log('EvalPulse v3.9.3 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.2');
+  assert.strictEqual(Core.VERSION, '3.9.3');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.2');
+  assert.strictEqual(manifest.version, '3.9.3');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.2') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.3') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -673,7 +673,7 @@ test('v3.9.2 settings persistence, arrow dedup, flip/turn reset, and Depth 18+/3
   }
 
   assert.ok(
-    sb.includes('if (settings.showThreat && threat && threat !== primary && threat !== resolvedAlt)'),
+    sb.includes('if (settings.showThreat && threat && threat !== safePrimary && threat !== resolvedAlt && threatOk(threat))'),
     'drawArrows() must deduplicate threat against primary and resolvedAlt'
   );
 
@@ -693,6 +693,52 @@ test('v3.9.2 settings persistence, arrow dedup, flip/turn reset, and Depth 18+/3
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(rm.includes('## FAQ') && rm.includes('Depth 18+') && rm.includes('second sequential search pass') && rm.includes('Depth 12–16') && rm.includes('64–128 MB'), 'README.md must include FAQ for Depth 18+ and 3200 Alt');
+});
+
+test('v3.9.3 opening transpositions, personality affinity, check/EP bonuses, and arrow ownership guard', () => {
+  // 1. Transposition detection: 1. d4 d5 2. c4 e6 3. Nf3 Nf6 vs 1. d4 Nf6 2. c4 e6 3. Nf3 d5
+  const a = Core.detectOpeningInfo(['d4', 'd5', 'c4', 'e6', 'Nf3', 'Nf6']);
+  const b = Core.detectOpeningInfo(['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'd5']);
+  assert.ok(a && b, 'Expected both move orders to resolve in opening book');
+
+  // 2. Book count >= 500 unique lines
+  const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/evalpulse-core.js'), 'utf8');
+  const m = coreSrc.match(/const OPENING_BOOK = \[([\s\S]*?)\n  \];/);
+  const lines = m[1].match(/\["([^"]+)",/g) || [];
+  assert.ok(lines.length >= 500, `Expected 500+ opening lines, got ${lines.length}`);
+
+  // 3. Personality-aware book pick: keeps book priority and prefers repertoire fit inside 28cp
+  const g0 = Core.createStartGrid();
+  const cands = [{ move: 'e2e4', cp: 20 }, { move: 'c2c4', cp: 15 }, { move: 'd2d4', cp: 18 }];
+  const talPick = Core.pickBookVerifiedCandidate(cands, g0, ['e4', 'd4', 'c4'], 28, 'tal', 'Sicilian');
+  const karpovPick = Core.pickBookVerifiedCandidate(cands, g0, ['e4', 'd4', 'c4'], 28, 'karpov', 'English');
+  assert.ok(talPick && talPick.cand.move === 'e2e4', `Expected Tal book preference e4, got ${talPick && talPick.cand.move}`);
+  assert.ok(karpovPick && karpovPick.cand.move === 'c2c4', `Expected Karpov book preference c4, got ${karpovPick && karpovPick.cand.move}`);
+
+  // 4. En passant capture & check bonus in pickPersonalityMove
+  const gep = Array.from({ length: 8 }, () => Array(8).fill(null));
+  gep[0][4] = 'k'; // e8
+  gep[3][4] = 'P'; // e5
+  gep[3][3] = 'p'; // d5
+  gep[7][4] = 'K'; // e1
+  gep[7][0] = 'R'; // a1
+  const epPick = Core.pickPersonalityMove(
+    [{ move: 'a1a2', cp: 10 }, { move: 'e5d6', cp: 0 }],
+    gep, 'tal', 'w', 1800, { epSquare: 'd6', sideToMove: 'w' }
+  );
+  assert.strictEqual(epPick.cand.move, 'e5d6', 'Expected Tal to prefer en passant capture');
+
+  // 5. Arrow ownership guard blocks stale Black e7e5 and wrong-side White g1f3 threat on White's turn (1. e4 d5)
+  const gScandi = Core.replaySanMoves(['e4', 'd5']).grid;
+  assert.strictEqual(Core.isMoveOwnedBySide(gScandi, 'e7e5', 'w'), false, 'Black e7e5 must NOT be valid for White');
+  assert.strictEqual(Core.isMoveOwnedBySide(gScandi, 'e4e5', 'w'), true, 'White e4e5 must be valid for White');
+  assert.strictEqual(Core.isMoveOwnedBySide(gScandi, 'g1f3', 'b'), false, 'White g1f3 must NOT be valid as Black threat');
+
+  // 6. sidebar.js wires ownership guard & style-aware book call
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('Core.isMoveOwnedBySide'), 'sidebar.js must guard arrow ownership');
+  assert.ok(sb.includes('settings.style, lastOpeningName'), 'sidebar.js must pass personality style into book picker');
+  assert.ok(sb.includes('epSquare: fenState.epSquare'), 'sidebar.js must pass epSquare into pickPersonalityMove');
 });
 
 if (process.exitCode) {

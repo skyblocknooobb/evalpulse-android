@@ -1,9 +1,9 @@
-# EvalPulse (`v3.9.2`)
+# EvalPulse (`v3.9.3`)
 
 Free, open-source, offline-first chess analysis overlay for **Android** (`Stockfish 19` native) and **Desktop Browsers** (Manifest V3 extension, single-threaded Stockfish WASM). No accounts, paywalls, daily limits, or external servers.
 
 ## Key Features
-- **Automatic Opening Detection & Stockfish-Verified Book Moves:** Automatically detects 476 replay-verified ECO opening lines (A00–E99) up to 16 plies (O(1) pre-indexed prefix map) — including Ruy Lopez, Italian, Scotch, Petrov, Sicilian (Najdorf, Dragon, Sveshnikov, Alapin, Kan, Taimanov), French, Caro-Kann (Classical, Advance, Panov, Fantasy, Tartakower, Alien Gambit), Queen's Gambit, Slav, Semi-Slav, Nimzo-Indian, Catalan, King's Indian, Grünfeld, London, Jobava London, English, Réti, Scandinavian, Pirc, Modern, and Alekhine. Shows next expected theory moves and prefers book continuations that Stockfish also rates within `28 cp` of the top line.
+- **Automatic Opening Detection & Stockfish-Verified Book Moves:** Automatically detects 500+ replay-verified ECO opening lines (A00–E99) up to 16 plies (O(1) prefix + transposition-safe placement index) — including Ruy Lopez, Italian, Scotch, Petrov, Sicilian (Najdorf, Dragon, Sveshnikov, Alapin, Kan, Taimanov), French, Caro-Kann (Classical, Advance, Panov, Fantasy, Tartakower, Alien Gambit), Queen's Gambit, Slav, Semi-Slav, Nimzo-Indian, Catalan, King's Indian, Grünfeld, London, Jobava London, English, Réti, Scandinavian, Pirc, Modern, and Alekhine. Shows next expected theory moves and prefers book continuations within `28 cp` of Stockfish's top line, weighted toward openings that match your active personality.
 - **Sleek SVG Arrows:** Rounded **L-shaped knight arrows** (2-square leg first), thin dark outer outlines on every arrow and arrowhead, explicit promotion badges (`=Q`, `=R`, `=B`, `=N`), and customizable **Apple HIG color wells** for `Primary`, `Alt #1`, `Threat`, and `Forced Mate` with live-synced **About → Arrow Legend**.
 - **Merged `Alt #1` Arrow:** Switch `Alt #1` between **`Active Elo`** and **`3200 (Max)`** (via Engine tab or **`3200 Alt`** quick chip on Analyze). Automatically hides when identical to Primary so duplicate arrows never stack.
 - **Strictly Forced Mate Premoves:** Numbered dashed yellow follow-up arrows only appear when the opponent has strictly 1 legal reply, and stay visible during the opponent's forced reply.
@@ -22,7 +22,7 @@ Free, open-source, offline-first chess analysis overlay for **Android** (`Stockf
 Download the latest APK from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 
 ### Browser Extension (Chrome / Edge / Brave / Firefox)
-1. Download and unzip **`EvalPulse-v3.9.2-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
+1. Download and unzip **`EvalPulse-v3.9.3-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 2. **Chrome / Edge / Brave:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 3. **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `manifest.json`.
 4. Open Chess.com, Lichess, or TakeTakeTake, click the EvalPulse toolbar icon, press **`Allow on <site>`** if prompted, and refresh (`F5`).
