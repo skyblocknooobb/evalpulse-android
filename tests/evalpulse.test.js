@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.7 Core & Regression Tests');
+console.log('EvalPulse v3.7.8 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.7');
+  assert.strictEqual(Core.VERSION, '3.7.8');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.7');
+  assert.strictEqual(manifest.version, '3.7.8');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -549,13 +549,33 @@ test('Frosted glass covers nested inputs, fields, toggle rows, and popup request
   assert.ok(sb.includes('id="ep-elo-min"') && sb.includes('id="ep-elo-max"') && !sb.includes('type="range"'), 'Elo range must use number inputs, not sliders');
 });
 
-test('v3.7.7 opponent turn uses 3200, Theme dropdown removed, About has Fluctuate Elo legend', () => {
+test('v3.7.8 opponent turn uses 3200, Theme dropdown removed, About has Fluctuate Elo legend', () => {
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
   assert.ok(sb.includes('const engineElo = isOppTurn ? 3200 : playerElo;'), 'Opponent turn must use 3200');
   assert.ok(sb.includes('const engineMax = isOppTurn ? true : Boolean(settings.isMaxElo);'), 'Opponent turn must use isMaxElo=true');
   assert.ok(sb.includes('getEffectiveElo(!isOppTurn)'), 'Fluctuate Elo must only roll on player turn');
   assert.ok(!sb.includes('ep-theme-sel'), 'Redundant Engine tab Theme dropdown must be removed');
   assert.ok(sb.includes('Fluctuate Elo Legend'), 'About tab must include Fluctuate Elo legend');
+});
+
+test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README changelog', () => {
+  const c = Core.sanitizeArrowColors({ primary: '#112233', threat: 'not-a-hex', maxBest: '#aabbcc' });
+  assert.strictEqual(c.primary, '#112233');
+  assert.strictEqual(c.maxBest, '#AABBCC');
+  assert.strictEqual(c.threat, Core.DEFAULT_ARROW_COLORS.threat, 'Invalid hex must fall back to default');
+
+  const s = Core.validateSettings({ showMaxBestArrow: true, arrowColors: { alt: '#00ff88' } });
+  assert.strictEqual(s.showMaxBestArrow, true);
+  assert.strictEqual(s.arrowColors.alt, '#00FF88');
+
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('id="ep-showmax"'), 'Missing 3200 Max Best Arrow toggle');
+  assert.ok(sb.includes('id="ep-arrow-colors-card"') && sb.includes('id="ep-arrow-reset"'), 'Missing Arrow Colors card / reset');
+  assert.ok(sb.includes('id="ep-sw-maxBest"'), 'Missing 3200 Best swatch in About Arrow Legend');
+  assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
+
+  const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.ok(rm.includes('- **v3.7.6**:') && rm.includes('- **v3.7.7**:') && rm.includes('- **v3.7.8**:'), 'README changelog labels must be distinct');
 });
 
 if (process.exitCode) {

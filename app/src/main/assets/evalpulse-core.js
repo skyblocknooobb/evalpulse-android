@@ -128,6 +128,7 @@
     const eloMin = Math.min(rawEloMin, rawEloMax);
     const eloMax = Math.max(rawEloMin, rawEloMax);
     const eloFluctuate = Boolean(src.eloFluctuate);
+    const arrowColors = sanitizeArrowColors(src.arrowColors);
 
     return {
       elo: isMaxElo ? LIMITS.elo.max : eloInput,
@@ -135,6 +136,8 @@
       eloFluctuate,
       eloMin,
       eloMax,
+      showMaxBestArrow: Boolean(src.showMaxBestArrow),
+      arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
       hash: clampInt(src.hash, LIMITS.hash.min, LIMITS.hash.max, LIMITS.hash.def),
@@ -994,6 +997,32 @@
   }
 
 
+  const DEFAULT_ARROW_COLORS = {
+    primary: '#30D158',
+    alt: '#F5A623',
+    maxBest: '#0A84FF',
+    threat: '#FF453A',
+    mate: '#FFD60A'
+  };
+
+  function sanitizeArrowColors(raw) {
+    const out = {
+      primary: DEFAULT_ARROW_COLORS.primary,
+      alt: DEFAULT_ARROW_COLORS.alt,
+      maxBest: DEFAULT_ARROW_COLORS.maxBest,
+      threat: DEFAULT_ARROW_COLORS.threat,
+      mate: DEFAULT_ARROW_COLORS.mate
+    };
+    if (!raw || typeof raw !== 'object') return out;
+    const hexRe = /^#[0-9a-fA-F]{6}$/;
+    for (const k of Object.keys(out)) {
+      if (typeof raw[k] === 'string' && hexRe.test(raw[k].trim())) {
+        out[k] = raw[k].trim().toUpperCase();
+      }
+    }
+    return out;
+  }
+
   function sanitizeSitePrefs(rawPrefs) {
     const out = {};
     if (!rawPrefs || typeof rawPrefs !== 'object') return out;
@@ -1273,7 +1302,7 @@
   }
 
   const api = {
-    VERSION: '3.7.7',
+    VERSION: '3.7.8',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1301,6 +1330,8 @@
     detectOpeningInfo,
     getOpeningBookMoves,
     computeAltArrowOpacity,
+    DEFAULT_ARROW_COLORS,
+    sanitizeArrowColors,
     sanitizeSitePrefs,
     applyUciToGrid,
     countLegalMoves,

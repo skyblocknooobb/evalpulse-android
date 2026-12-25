@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV377Injected) return;
+  if (window.__epV378Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV377Injected = true;
+  window.__epV378Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -141,6 +141,19 @@
   }
 
   let activeRolledElo = null;
+  let maxPassRequestId = 0;
+  let maxPassFen = '';
+  let lastMaxBestMove = null;
+
+  function getArrowColors() {
+    return Core.sanitizeArrowColors ? Core.sanitizeArrowColors(settings.arrowColors) : {
+      primary: '#30D158',
+      alt: '#F5A623',
+      maxBest: '#0A84FF',
+      threat: '#FF453A',
+      mate: '#FFD60A'
+    };
+  }
 
   function getEffectiveElo(rollNew = false) {
     if (settings.eloFluctuate && !settings.isMaxElo) {
@@ -778,7 +791,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v377-style';
+  css.id = 'ep-v378-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1004,6 +1017,79 @@
     .ep-root.ep-glass.ep-theme-light .ep-board-status.miss,
     .ep-root.ep-glass.ep-theme-light .ep-toast,
     .ep-root.ep-glass.ep-theme-light .ep-cta.stop { background: rgba(215, 0, 21, 0.12); border-color: rgba(215, 0, 21, 0.35); }
+    /* Apple HIG Color Well card for customizable arrow colors */
+    .ep-color-card {
+      background: var(--ep-card);
+      border: 1px solid var(--ep-border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    .ep-color-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ep-text);
+    }
+    .ep-color-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-top: 1px solid var(--ep-border);
+      font-size: 11.5px;
+      color: var(--ep-text);
+    }
+    .ep-color-row:first-of-type { border-top: 0; }
+    .ep-color-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .ep-color-hex {
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      color: var(--ep-muted);
+      letter-spacing: 0.02em;
+    }
+    .ep-color-well {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      border-radius: 50%;
+      background: transparent;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+      overflow: hidden;
+    }
+    .ep-color-well::-webkit-color-swatch-wrapper { padding: 0; }
+    .ep-color-well::-webkit-color-swatch { border: 0; border-radius: 50%; }
+    .ep-color-well::-moz-color-swatch { border: 0; border-radius: 50%; }
+    .ep-theme-light .ep-color-well {
+      border-color: rgba(0, 0, 0, 0.22);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    }
+    .ep-root.ep-glass .ep-color-card {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+    .ep-root.ep-glass .ep-color-row { border-top-color: rgba(255, 255, 255, 0.10); }
+    .ep-root.ep-glass.ep-theme-light .ep-color-card {
+      background: rgba(255, 255, 255, 0.56);
+      border-color: rgba(255, 255, 255, 0.76);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-color-row { border-top-color: rgba(0, 0, 0, 0.08); }
+    @media (prefers-reduced-transparency: reduce) {
+      .ep-root.ep-glass .ep-color-card { background: var(--ep-card); }
+    }
     /* Subtle disabled state outside glass mode too */
     .ep-inp:disabled { opacity: 0.45; cursor: not-allowed; }
     .ep-fluct-row { transition: opacity 0.18s ease; }
@@ -1499,7 +1585,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.7 Analyze QoL Cards */
+    /* v3.7.8 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1861,7 +1947,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.7</span>
+          <span class="ep-ver">v3.7.8</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2060,6 +2146,52 @@
             <span>Show Engine #1 Alt Arrow</span>
             <input type="checkbox" id="ep-showeng" ${settings.showEngineLine ? 'checked' : ''}>
           </label>
+          <label class="ep-toggle-row">
+            <span>Show 3200 Max Best Arrow</span>
+            <input type="checkbox" id="ep-showmax" ${settings.showMaxBestArrow ? 'checked' : ''}>
+          </label>
+
+          <div class="ep-color-card" id="ep-arrow-colors-card">
+            <div class="ep-color-hdr">
+              <span>Arrow Colors</span>
+              <button type="button" class="ep-mini-btn" id="ep-arrow-reset" style="padding:3px 8px;font-size:10px;">Reset</button>
+            </div>
+            <div class="ep-color-row">
+              <span>Primary Move</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-primary">${getArrowColors().primary}</span>
+                <input type="color" class="ep-color-well" id="ep-col-primary" value="${getArrowColors().primary}" aria-label="Primary move arrow color">
+              </div>
+            </div>
+            <div class="ep-color-row">
+              <span>Alt #1 / Engine Line</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-alt">${getArrowColors().alt}</span>
+                <input type="color" class="ep-color-well" id="ep-col-alt" value="${getArrowColors().alt}" aria-label="Alt 1 arrow color">
+              </div>
+            </div>
+            <div class="ep-color-row">
+              <span>3200 Elo Best Move</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-maxBest">${getArrowColors().maxBest}</span>
+                <input type="color" class="ep-color-well" id="ep-col-maxBest" value="${getArrowColors().maxBest}" aria-label="3200 best move arrow color">
+              </div>
+            </div>
+            <div class="ep-color-row">
+              <span>Opponent Threat</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-threat">${getArrowColors().threat}</span>
+                <input type="color" class="ep-color-well" id="ep-col-threat" value="${getArrowColors().threat}" aria-label="Opponent threat arrow color">
+              </div>
+            </div>
+            <div class="ep-color-row">
+              <span>Forced Mate Premove</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-mate">${getArrowColors().mate}</span>
+                <input type="color" class="ep-color-well" id="ep-col-mate" value="${getArrowColors().mate}" aria-label="Forced mate arrow color">
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Style Tab (Personality Selection Cards) -->
@@ -2071,7 +2203,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.7</div>
+          <div class="ep-about-sec">EvalPulse v3.7.8</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2095,10 +2227,11 @@
 
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
-            <li><span class="ep-swatch" style="background:#30D158;"></span><b>Green:</b> Recommended move for selected style</li>
-            <li><span class="ep-swatch" style="background:#F5A623;"></span><b>Amber:</b> Stockfish #1 engine line (Alt #1)</li>
-            <li><span class="ep-swatch" style="background:#FF453A;"></span><b>Red dashed:</b> Opponent threat / reply</li>
-            <li><span class="ep-swatch" style="background:#FFD60A;"></span><b>Numbered dashed:</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
+            <li><span class="ep-swatch" id="ep-sw-primary" style="background:${getArrowColors().primary};"></span><b>Primary:</b> Recommended move for selected style</li>
+            <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 engine line for your active Elo</li>
+            <li><span class="ep-swatch" id="ep-sw-maxBest" style="background:${getArrowColors().maxBest};"></span><b>3200 Best:</b> Full-strength 3200 Elo best move (toggleable in Engine tab)</li>
+            <li><span class="ep-swatch" id="ep-sw-threat" style="background:${getArrowColors().threat};"></span><b>Threat (dashed):</b> Opponent threat / reply</li>
+            <li><span class="ep-swatch" id="ep-sw-mate" style="background:${getArrowColors().mate};"></span><b>Forced Mate (numbered dashed):</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
           </ul>
 
@@ -2117,7 +2250,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.7</span>
+        <span>v3.7.8</span>
       </div>
     </aside>
   `;
@@ -2468,21 +2601,26 @@
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
     activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
     lastArrowRenderKey = '';
+    maxPassRequestId = 0;
+    lastMaxBestMove = null;
   }
 
-  function drawArrows(primary, engineTop, threat, flipped, forcedMateSteps) {
+  function drawArrows(primary, engineTop, threat, flipped, forcedMateSteps, maxBest) {
+    const col = getArrowColors();
+    const colorKey = `${col.primary},${col.alt},${col.maxBest},${col.threat},${col.mate}`;
     const mateKey = (forcedMateSteps && forcedMateSteps.length > 0) ? forcedMateSteps.join(',') : '';
-    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${flipped ? 1 : 0}|${mateKey}`;
+    const maxArrowMove = (settings.showMaxBestArrow && maxBest) ? maxBest : '';
+    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${maxArrowMove}|${flipped ? 1 : 0}|${mateKey}|${colorKey}`;
     const existing = document.getElementById('ep-arrow-svg');
     if (existing && renderKey === lastArrowRenderKey) return;
 
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
-    activeArrows = { primary, engineTop, threat, flipped, forcedMateSteps: forcedMateSteps || null };
+    activeArrows = { primary, engineTop, threat, flipped, forcedMateSteps: forcedMateSteps || null, maxBest: maxBest || null };
     lastArrowRenderKey = renderKey;
 
     const board = ADAPTER.getBoard();
     if (!board) return;
-    if (!primary && !engineTop && !(settings.showThreat && threat) && !(forcedMateSteps && forcedMateSteps.length > 0)) return;
+    if (!primary && !engineTop && !maxArrowMove && !(settings.showThreat && threat) && !(forcedMateSteps && forcedMateSteps.length > 0)) return;
 
     const pos = window.getComputedStyle(board).position;
     if (pos === 'static') {
@@ -2495,23 +2633,25 @@
     svg.setAttribute('viewBox', '0 0 800 800');
     svg.setAttribute('aria-hidden', 'true');
     svg.innerHTML = `<defs>
-      <marker id="ep-arr-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#30D158"/></marker>
-      <marker id="ep-arr-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#F5A623"/></marker>
-      <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FF453A"/></marker>
-      <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="#FFD60A"/></marker>
+      <marker id="ep-arr-c" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.primary}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
+      <marker id="ep-arr-m" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.alt}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
+      <marker id="ep-arr-b" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.maxBest}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
+      <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.threat}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
+      <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.mate}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
     </defs>`;
 
     function addArrow(uci, color, markerId, width, dashed, opacity, casing) {
       const c = Core.computeArrowCoords(uci, flipped);
       if (!c) return null;
-      if (casing) {
+      // Thin dark outer outline on all arrows so any custom color pops on every board theme
+      if (casing !== false) {
         const bgLine = document.createElementNS(svgNS, 'line');
         bgLine.setAttribute('x1', c.x1.toFixed(1));
         bgLine.setAttribute('y1', c.y1.toFixed(1));
         bgLine.setAttribute('x2', c.x2.toFixed(1));
         bgLine.setAttribute('y2', c.y2.toFixed(1));
-        bgLine.setAttribute('stroke', 'rgba(0, 0, 0, 0.55)');
-        bgLine.setAttribute('stroke-width', String(width + 6));
+        bgLine.setAttribute('stroke', 'rgba(14, 14, 16, 0.72)');
+        bgLine.setAttribute('stroke-width', String(width + 4));
         bgLine.setAttribute('stroke-linecap', 'round');
         if (dashed) bgLine.setAttribute('stroke-dasharray', '14 12');
         svg.appendChild(bgLine);
@@ -2562,7 +2702,7 @@
     if (forcedMateSteps && forcedMateSteps.length > 0) {
       for (let i = 0; i < forcedMateSteps.length; i++) {
         const stepNum = i + 2;
-        const mc = addArrow(forcedMateSteps[i], '#FFD60A', 'ep-arr-p', 8, true, 0.72, true);
+        const mc = addArrow(forcedMateSteps[i], col.mate, 'ep-arr-p', 8, true, 0.80, true);
         if (mc) {
           const cg = document.createElementNS(svgNS, 'g');
           const circ = document.createElementNS(svgNS, 'circle');
@@ -2570,13 +2710,13 @@
           circ.setAttribute('cy', mc.y1.toFixed(1));
           circ.setAttribute('r', '15');
           circ.setAttribute('fill', '#141416');
-          circ.setAttribute('stroke', '#FFD60A');
+          circ.setAttribute('stroke', col.mate);
           circ.setAttribute('stroke-width', '2.5');
           const lbl = document.createElementNS(svgNS, 'text');
           lbl.setAttribute('x', mc.x1.toFixed(1));
           lbl.setAttribute('y', (mc.y1 + 5.5).toFixed(1));
           lbl.setAttribute('text-anchor', 'middle');
-          lbl.setAttribute('fill', '#FFD60A');
+          lbl.setAttribute('fill', col.mate);
           lbl.setAttribute('font-family', 'ui-monospace, monospace');
           lbl.setAttribute('font-size', '15');
           lbl.setAttribute('font-weight', '800');
@@ -2588,14 +2728,17 @@
       }
     }
 
+    if (maxArrowMove && maxArrowMove !== primary && maxArrowMove !== engineTop) {
+      addArrow(maxArrowMove, col.maxBest, 'ep-arr-b', 11, false, 0.92, true);
+    }
     if (settings.showEngineLine && engineTop && engineTop !== primary) {
-      addArrow(engineTop, '#F5A623', 'ep-arr-m', 12, false, 0.95, true);
+      addArrow(engineTop, col.alt, 'ep-arr-m', 12, false, 0.95, true);
     }
     if (settings.showThreat && threat) {
-      addArrow(threat, '#FF453A', 'ep-arr-r', 9, true, 0.92, false);
+      addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true);
     }
     if (primary) {
-      addArrow(primary, '#30D158', 'ep-arr-c', 15, false, 0.96, true);
+      addArrow(primary, col.primary, 'ep-arr-c', 15, false, 0.96, true);
     }
 
     board.appendChild(svg);
@@ -2653,7 +2796,8 @@
         ? `Threat: ${Core.formatMoveDisplay(threatMove, false)}`
         : '';
 
-      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps);
+      const maxBestForDraw = settings.isMaxElo ? top.move : lastMaxBestMove;
+      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps, maxBestForDraw);
     } else {
       updateTurnBadge('opp');
       const oppThreat = top.move || predictedReply || lastThreatMove || null;
@@ -2675,6 +2819,19 @@
 
   window.onNativeSfLine = function(line, reqId) {
     if (!running || typeof line !== 'string') return;
+    if (maxPassRequestId > 0 && reqId === maxPassRequestId) {
+      if (line.startsWith('bestmove')) {
+        const bmMatch = line.match(/^bestmove\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
+        const finishedFen = maxPassFen;
+        maxPassRequestId = 0;
+        if (bmMatch && finishedFen === lastFen && currentSide === playerColor) {
+          lastMaxBestMove = bmMatch[1].toLowerCase();
+          lastArrowRenderKey = '';
+          drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, lastMaxBestMove);
+        }
+      }
+      return;
+    }
     if (typeof reqId === 'number' && reqId > 0 && reqId !== currentRequestId) {
       return;
     }
@@ -2715,6 +2872,17 @@
       pvCandidates = {};
       if (list.length > 0) {
         renderAnalysis(list, true);
+      }
+      // Fast optional 3200 Elo (Max) best-move arrow pass on player's turn when Elo is capped/fluctuating
+      if (settings.showMaxBestArrow && currentSide === playerColor && !settings.isMaxElo && lastFen && hasNativeBridge() && window.NativeStockfish.analyze) {
+        try {
+          const maxDepth = Math.min(settings.depth, 16);
+          const mRet = window.NativeStockfish.analyze(lastFen, 3200, maxDepth, 1, settings.threads, settings.hash, true);
+          if (typeof mRet === 'number' && mRet > 0) {
+            maxPassRequestId = mRet;
+            maxPassFen = lastFen;
+          }
+        } catch {}
       }
     }
   };
@@ -3338,15 +3506,72 @@
     }
   };
 
+  function syncArrowColorUi() {
+    const col = getArrowColors();
+    for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate']) {
+      const inp = $('ep-col-' + k);
+      if (inp && inp.value.toUpperCase() !== col[k]) inp.value = col[k];
+      const hex = $('ep-hex-' + k);
+      if (hex) hex.textContent = col[k];
+      const sw = $('ep-sw-' + k);
+      if (sw) sw.style.background = col[k];
+    }
+  }
+
+  function redrawActiveArrows() {
+    lastArrowRenderKey = '';
+    if (activeArrows.primary || activeArrows.engineTop || activeArrows.threat || activeArrows.maxBest || (activeArrows.forcedMateSteps && activeArrows.forcedMateSteps.length)) {
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, activeArrows.maxBest);
+    }
+  }
+
   $('ep-showeng').onchange = e => {
     settings.showEngineLine = e.target.checked;
     saveSettings();
     updateQuickChips();
-    lastArrowRenderKey = '';
-    if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
-    }
+    redrawActiveArrows();
   };
+
+  const showMaxChk = $('ep-showmax');
+  if (showMaxChk) {
+    showMaxChk.onchange = e => {
+      settings.showMaxBestArrow = Boolean(e.target.checked);
+      saveSettings();
+      if (!settings.showMaxBestArrow) {
+        maxPassRequestId = 0;
+        lastMaxBestMove = null;
+      }
+      redrawActiveArrows();
+      if (settings.showMaxBestArrow && running && currentSide === playerColor && !settings.isMaxElo && lastFen) {
+        syncBoardState(true);
+      }
+    };
+  }
+
+  for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate']) {
+    const inp = $('ep-col-' + k);
+    if (!inp) continue;
+    inp.addEventListener('input', e => {
+      const val = String(e.target.value || '').toUpperCase();
+      if (!/^#[0-9A-F]{6}$/.test(val)) return;
+      settings.arrowColors = getArrowColors();
+      settings.arrowColors[k] = val;
+      syncArrowColorUi();
+      saveSettings();
+      redrawActiveArrows();
+    });
+  }
+
+  const resetColorsBtn = $('ep-arrow-reset');
+  if (resetColorsBtn) {
+    resetColorsBtn.onclick = () => {
+      settings.arrowColors = Core.sanitizeArrowColors(null);
+      syncArrowColorUi();
+      saveSettings();
+      redrawActiveArrows();
+      showToast('Arrow colors reset');
+    };
+  }
 
   // Personality Selection (instant re-ranking, no engine restart!)
   $('ep-style-grid').addEventListener('click', e => {
