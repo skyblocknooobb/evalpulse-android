@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV375Injected) return;
+  if (window.__epV376Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV375Injected = true;
+  window.__epV376Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -140,13 +140,28 @@
     } catch {}
   }
 
+  let activeRolledElo = null;
+
+  function getEffectiveElo(rollNew = false) {
+    if (settings.eloFluctuate && !settings.isMaxElo) {
+      if (rollNew || activeRolledElo === null) {
+        activeRolledElo = Core.rollEloInRange(settings.eloMin, settings.eloMax);
+      }
+      return activeRolledElo;
+    }
+    activeRolledElo = null;
+    return settings.isMaxElo ? 3200 : settings.elo;
+  }
+
   function nativeAnalyze(fen) {
     setSearchingState(true);
+    const effElo = getEffectiveElo(true);
+    updateSummaryLabels();
     try {
       if (hasNativeBridge() && window.NativeStockfish.analyze) {
         const ret = window.NativeStockfish.analyze(
           fen,
-          settings.isMaxElo ? 3200 : settings.elo,
+          effElo,
           settings.depth,
           settings.multiPv,
           settings.threads,
@@ -759,7 +774,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v375-style';
+  css.id = 'ep-v376-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -818,30 +833,57 @@
       --ep-shadow: -8px 0 26px rgba(0, 0, 0, 0.12);
     }
 
-    /* Optional Apple-inspired Frosted Glass mode (OFF = Matte default) */
+    /* Optional Apple HIG Frosted Glass material system (OFF = Matte default) */
     .ep-root.ep-glass {
-      --ep-scrim: rgba(0, 0, 0, 0.10);
+      --ep-scrim: rgba(0, 0, 0, 0.14);
     }
     .ep-root.ep-glass .ep-sidebar,
     .ep-root.ep-glass .ep-edge-btn {
-      background: linear-gradient(155deg, rgba(44, 44, 48, 0.62) 0%, rgba(20, 20, 22, 0.54) 100%);
+      background: linear-gradient(155deg, rgba(44, 44, 48, 0.64) 0%, rgba(20, 20, 22, 0.56) 100%);
       -webkit-backdrop-filter: blur(28px) saturate(180%);
       backdrop-filter: blur(28px) saturate(180%);
-      border-color: rgba(255, 255, 255, 0.20);
+      border-color: rgba(255, 255, 255, 0.22);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 1px 0 0 rgba(255, 255, 255, 0.08), -12px 0 32px rgba(0, 0, 0, 0.36);
+    }
+    .ep-root.ep-glass .ep-edge-btn:hover,
+    .ep-root.ep-glass .ep-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
     }
     .ep-root.ep-glass .ep-sb-hdr,
     .ep-root.ep-glass .ep-sb-ftr {
-      background: rgba(28, 28, 30, 0.42);
+      background: rgba(28, 28, 30, 0.44);
       border-color: rgba(255, 255, 255, 0.14);
     }
-    .ep-root.ep-glass .ep-card {
+    /* Elevated frosted cards, fields, toggle rows, and controls */
+    .ep-root.ep-glass .ep-card,
+    .ep-root.ep-glass .ep-field,
+    .ep-root.ep-glass .ep-toggle-row,
+    .ep-root.ep-glass .ep-style-card,
+    .ep-root.ep-glass .ep-board-status,
+    .ep-root.ep-glass .ep-sec-btn {
       background: rgba(255, 255, 255, 0.07);
       border-color: rgba(255, 255, 255, 0.14);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
     }
+    .ep-root.ep-glass .ep-style-card:hover,
+    .ep-root.ep-glass .ep-sec-btn:hover,
+    .ep-root.ep-glass .ep-flip-btn:hover,
+    .ep-root.ep-glass .ep-reload-btn:hover,
+    .ep-root.ep-glass .ep-mini-btn:hover,
+    .ep-root.ep-glass .ep-chip:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+    /* Recessed frosted wells, inputs, badges, and sub-items (no solid black slabs) */
     .ep-root.ep-glass .ep-pos-stat,
     .ep-root.ep-glass .ep-fen-row,
+    .ep-root.ep-glass .ep-line-item,
+    .ep-root.ep-glass .ep-hist-item,
+    .ep-root.ep-glass .ep-inp,
+    .ep-root.ep-glass .ep-sel,
+    .ep-root.ep-glass .ep-style-tag,
+    .ep-root.ep-glass .ep-diag-pre,
+    .ep-root.ep-glass .ep-turn-badge,
     .ep-root.ep-glass .ep-chip,
     .ep-root.ep-glass .ep-mini-btn,
     .ep-root.ep-glass .ep-flip-btn,
@@ -850,46 +892,136 @@
       background: rgba(255, 255, 255, 0.08);
       border-color: rgba(255, 255, 255, 0.16);
     }
-    .ep-root.ep-glass .ep-chip.act {
+    .ep-root.ep-glass .ep-inp:focus,
+    .ep-root.ep-glass .ep-sel:focus {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(48, 209, 88, 0.65);
+      box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.25);
+    }
+    .ep-root.ep-glass .ep-sel option {
+      background: #1C1C1E;
+      color: #F5F5F7;
+    }
+    .ep-root.ep-glass .ep-inp:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .ep-root.ep-glass .ep-chip.act,
+    .ep-root.ep-glass .ep-style-card.act {
       background: rgba(48, 209, 88, 0.22);
       border-color: rgba(48, 209, 88, 0.55);
     }
+    .ep-root.ep-glass .ep-style-card.act .ep-style-tag {
+      background: rgba(48, 209, 88, 0.85);
+      color: #0E0E10;
+    }
+    .ep-root.ep-glass .ep-board-status.ok { background: rgba(48, 209, 88, 0.16); border-color: rgba(48, 209, 88, 0.42); }
+    .ep-root.ep-glass .ep-board-status.warn { background: rgba(255, 214, 10, 0.15); border-color: rgba(255, 214, 10, 0.40); }
+    .ep-root.ep-glass .ep-board-status.miss,
+    .ep-root.ep-glass .ep-toast,
+    .ep-root.ep-glass .ep-cta.stop { background: rgba(255, 69, 58, 0.18); border-color: rgba(255, 69, 58, 0.45); }
+
+    /* Light Theme Frosted Glass */
     .ep-root.ep-glass.ep-theme-light {
-      --ep-scrim: rgba(0, 0, 0, 0.06);
+      --ep-scrim: rgba(0, 0, 0, 0.08);
     }
     .ep-root.ep-glass.ep-theme-light .ep-sidebar,
     .ep-root.ep-glass.ep-theme-light .ep-edge-btn {
-      background: linear-gradient(155deg, rgba(255, 255, 255, 0.68) 0%, rgba(242, 242, 247, 0.58) 100%);
-      border-color: rgba(255, 255, 255, 0.72);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), -10px 0 28px rgba(0, 0, 0, 0.12);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 242, 247, 0.62) 100%);
+      border-color: rgba(255, 255, 255, 0.78);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), -10px 0 28px rgba(0, 0, 0, 0.12);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-edge-btn:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-icon-btn:hover {
+      background: rgba(0, 0, 0, 0.06);
     }
     .ep-root.ep-glass.ep-theme-light .ep-sb-hdr,
     .ep-root.ep-glass.ep-theme-light .ep-sb-ftr {
-      background: rgba(255, 255, 255, 0.48);
+      background: rgba(255, 255, 255, 0.50);
       border-color: rgba(0, 0, 0, 0.08);
     }
-    .ep-root.ep-glass.ep-theme-light .ep-card {
-      background: rgba(255, 255, 255, 0.54);
-      border-color: rgba(255, 255, 255, 0.70);
+    .ep-root.ep-glass.ep-theme-light .ep-card,
+    .ep-root.ep-glass.ep-theme-light .ep-field,
+    .ep-root.ep-glass.ep-theme-light .ep-toggle-row,
+    .ep-root.ep-glass.ep-theme-light .ep-style-card,
+    .ep-root.ep-glass.ep-theme-light .ep-board-status,
+    .ep-root.ep-glass.ep-theme-light .ep-sec-btn {
+      background: rgba(255, 255, 255, 0.56);
+      border-color: rgba(255, 255, 255, 0.76);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-style-card:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-sec-btn:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-flip-btn:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-reload-btn:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-mini-btn:hover,
+    .ep-root.ep-glass.ep-theme-light .ep-chip:hover {
+      background: rgba(255, 255, 255, 0.78);
+      border-color: rgba(0, 0, 0, 0.16);
     }
     .ep-root.ep-glass.ep-theme-light .ep-pos-stat,
     .ep-root.ep-glass.ep-theme-light .ep-fen-row,
+    .ep-root.ep-glass.ep-theme-light .ep-line-item,
+    .ep-root.ep-glass.ep-theme-light .ep-hist-item,
+    .ep-root.ep-glass.ep-theme-light .ep-inp,
+    .ep-root.ep-glass.ep-theme-light .ep-sel,
+    .ep-root.ep-glass.ep-theme-light .ep-style-tag,
+    .ep-root.ep-glass.ep-theme-light .ep-diag-pre,
+    .ep-root.ep-glass.ep-theme-light .ep-turn-badge,
     .ep-root.ep-glass.ep-theme-light .ep-chip,
     .ep-root.ep-glass.ep-theme-light .ep-mini-btn,
     .ep-root.ep-glass.ep-theme-light .ep-flip-btn,
     .ep-root.ep-glass.ep-theme-light .ep-reload-btn,
     .ep-root.ep-glass.ep-theme-light #ep-orient-btn {
-      background: rgba(255, 255, 255, 0.62);
+      background: rgba(255, 255, 255, 0.66);
       border-color: rgba(0, 0, 0, 0.10);
     }
+    .ep-root.ep-glass.ep-theme-light .ep-inp:focus,
+    .ep-root.ep-glass.ep-theme-light .ep-sel:focus {
+      background: rgba(255, 255, 255, 0.90);
+      border-color: rgba(36, 138, 61, 0.65);
+      box-shadow: 0 0 0 2px rgba(36, 138, 61, 0.22);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-sel option {
+      background: #FFFFFF;
+      color: #1C1C1E;
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-chip.act,
+    .ep-root.ep-glass.ep-theme-light .ep-style-card.act {
+      background: rgba(36, 138, 61, 0.16);
+      border-color: rgba(36, 138, 61, 0.45);
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-style-card.act .ep-style-tag {
+      background: rgba(36, 138, 61, 0.92);
+      color: #FFFFFF;
+    }
+    .ep-root.ep-glass.ep-theme-light .ep-board-status.ok { background: rgba(36, 138, 61, 0.12); border-color: rgba(36, 138, 61, 0.35); }
+    .ep-root.ep-glass.ep-theme-light .ep-board-status.warn { background: rgba(201, 138, 0, 0.14); border-color: rgba(201, 138, 0, 0.36); }
+    .ep-root.ep-glass.ep-theme-light .ep-board-status.miss,
+    .ep-root.ep-glass.ep-theme-light .ep-toast,
+    .ep-root.ep-glass.ep-theme-light .ep-cta.stop { background: rgba(215, 0, 21, 0.12); border-color: rgba(215, 0, 21, 0.35); }
+    /* Subtle disabled state outside glass mode too */
+    .ep-inp:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ep-fluct-row { transition: opacity 0.18s ease; }
+    .ep-fluct-row.off { opacity: 0.55; }
+
     @media (prefers-reduced-transparency: reduce) {
       .ep-root.ep-glass .ep-sidebar,
       .ep-root.ep-glass .ep-edge-btn,
       .ep-root.ep-glass .ep-sb-hdr,
       .ep-root.ep-glass .ep-sb-ftr,
-      .ep-root.ep-glass .ep-card {
+      .ep-root.ep-glass .ep-card,
+      .ep-root.ep-glass .ep-field,
+      .ep-root.ep-glass .ep-toggle-row,
+      .ep-root.ep-glass .ep-style-card,
+      .ep-root.ep-glass .ep-board-status,
+      .ep-root.ep-glass .ep-sec-btn {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
+        background: var(--ep-card);
+      }
+      .ep-root.ep-glass .ep-sidebar,
+      .ep-root.ep-glass .ep-edge-btn {
         background: var(--ep-bg);
       }
     }
@@ -1363,7 +1495,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.5 Analyze QoL Cards */
+    /* v3.7.6 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1725,7 +1857,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.5</span>
+          <span class="ep-ver">v3.7.6</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1862,6 +1994,27 @@
             </div>
           </div>
 
+          <label class="ep-toggle-row">
+            <span>Fluctuate Elo Range (Exact)</span>
+            <input type="checkbox" id="ep-elo-fluctuate" ${settings.eloFluctuate ? 'checked' : ''}>
+          </label>
+          <div class="ep-grid-2 ep-fluct-row ${settings.eloFluctuate ? '' : 'off'}" id="ep-fluct-row">
+            <div class="ep-field">
+              <label class="ep-lbl" for="ep-elo-min">Min Elo <b>${Core.LIMITS.elo.min}–${Core.LIMITS.elo.max}</b></label>
+              <input type="number" inputmode="numeric" class="ep-inp" id="ep-elo-min"
+                     min="${Core.LIMITS.elo.min}" max="${Core.LIMITS.elo.max}" step="1" value="${settings.eloMin}"
+                     ${settings.eloFluctuate ? '' : 'disabled'}>
+              <div class="ep-err" id="ep-elo-min-err"></div>
+            </div>
+            <div class="ep-field">
+              <label class="ep-lbl" for="ep-elo-max">Max Elo <b>${Core.LIMITS.elo.min}–${Core.LIMITS.elo.max}</b></label>
+              <input type="number" inputmode="numeric" class="ep-inp" id="ep-elo-max"
+                     min="${Core.LIMITS.elo.min}" max="${Core.LIMITS.elo.max}" step="1" value="${settings.eloMax}"
+                     ${settings.eloFluctuate ? '' : 'disabled'}>
+              <div class="ep-err" id="ep-elo-max-err"></div>
+            </div>
+          </div>
+
           <div class="ep-grid-2">
             <div class="ep-field">
               <label class="ep-lbl" for="ep-threads">Threads</label>
@@ -1924,7 +2077,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.5</div>
+          <div class="ep-about-sec">EvalPulse v3.7.6</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1962,7 +2115,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.5</span>
+        <span>v3.7.6</span>
       </div>
     </aside>
   `;
@@ -2180,11 +2333,19 @@
     if (sLbl) sLbl.textContent = p.name;
     const tLbl = $('ep-active-target-lbl');
     if (tLbl) {
-      const eloStr = settings.isMaxElo ? 'Max' : `${settings.elo} Elo`;
+      let eloStr;
+      if (settings.isMaxElo) {
+        eloStr = 'Max';
+      } else if (settings.eloFluctuate) {
+        const shown = activeRolledElo !== null ? activeRolledElo : `${settings.eloMin}–${settings.eloMax}`;
+        eloStr = `${shown} Elo (${settings.eloMin}–${settings.eloMax})`;
+      } else {
+        eloStr = `${settings.elo} Elo`;
+      }
       tLbl.textContent = `${eloStr} · d${settings.depth}`;
     }
     const eloTag = $('ep-elo-tag');
-    if (eloTag) eloTag.textContent = settings.isMaxElo ? 'MAX' : '3200=Max';
+    if (eloTag) eloTag.textContent = settings.isMaxElo ? 'MAX' : (settings.eloFluctuate ? 'FLUCT' : '3200=Max');
     updateQuickChips();
   }
 
@@ -2473,7 +2634,7 @@
     if (currentSide === playerColor) {
       updateTurnBadge('you');
       const g = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
-      const picked = Core.pickPersonalityMove(list, g, settings.style, playerColor, settings.isMaxElo ? 3200 : settings.elo);
+      const picked = Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false));
       if (!picked) return;
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);
@@ -3004,6 +3165,12 @@
     if (!Number.isFinite(val)) return;
     settings.isMaxElo = val >= Core.LIMITS.elo.max;
     settings.elo = val;
+    settings.eloFluctuate = false;
+    activeRolledElo = null;
+    const fChk = $('ep-elo-fluctuate'); if (fChk) fChk.checked = false;
+    const fRow = $('ep-fluct-row'); if (fRow) fRow.classList.add('off');
+    const fMin = $('ep-elo-min'); if (fMin) fMin.disabled = true;
+    const fMax = $('ep-elo-max'); if (fMax) fMax.disabled = true;
     const eloInp = $('ep-elo');
     if (eloInp) eloInp.value = String(val);
     saveSettings();
@@ -3062,11 +3229,61 @@
     });
   }
 
+  function syncFluctInputsUi() {
+    const on = Boolean(settings.eloFluctuate);
+    const fRow = $('ep-fluct-row'); if (fRow) fRow.classList.toggle('off', !on);
+    const fMin = $('ep-elo-min'); if (fMin) { fMin.disabled = !on; fMin.value = String(settings.eloMin); }
+    const fMax = $('ep-elo-max'); if (fMax) { fMax.disabled = !on; fMax.value = String(settings.eloMax); }
+    const fChk = $('ep-elo-fluctuate'); if (fChk) fChk.checked = on;
+  }
+
   bindNumericInput('ep-elo', 'ep-elo-err', 'elo', val => {
     settings.isMaxElo = val >= Core.LIMITS.elo.max;
     settings.elo = val;
+    if (settings.eloFluctuate) {
+      settings.eloFluctuate = false;
+      activeRolledElo = null;
+      syncFluctInputsUi();
+    }
     if (running) syncBoardState(true);
   });
+
+  bindNumericInput('ep-elo-min', 'ep-elo-min-err', 'elo', val => {
+    settings.eloMin = val;
+    if (settings.eloMin > settings.eloMax) {
+      settings.eloMax = settings.eloMin;
+      const mx = $('ep-elo-max'); if (mx) mx.value = String(settings.eloMax);
+    }
+    activeRolledElo = null;
+    if (running) syncBoardState(true);
+  });
+
+  bindNumericInput('ep-elo-max', 'ep-elo-max-err', 'elo', val => {
+    settings.eloMax = val;
+    if (settings.eloMax < settings.eloMin) {
+      settings.eloMin = settings.eloMax;
+      const mn = $('ep-elo-min'); if (mn) mn.value = String(settings.eloMin);
+    }
+    activeRolledElo = null;
+    if (running) syncBoardState(true);
+  });
+
+  const fluctToggle = $('ep-elo-fluctuate');
+  if (fluctToggle) {
+    fluctToggle.onchange = e => {
+      settings.eloFluctuate = Boolean(e.target.checked);
+      if (settings.eloFluctuate) {
+        settings.isMaxElo = false;
+        activeRolledElo = Core.rollEloInRange(settings.eloMin, settings.eloMax);
+      } else {
+        activeRolledElo = null;
+      }
+      syncFluctInputsUi();
+      saveSettings();
+      updateSummaryLabels();
+      if (running) syncBoardState(true);
+    };
+  }
 
   bindNumericInput('ep-dep', 'ep-dep-err', 'depth', val => {
     settings.depth = val;

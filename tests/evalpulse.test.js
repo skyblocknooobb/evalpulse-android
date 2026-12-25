@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.5 Core & Regression Tests');
+console.log('EvalPulse v3.7.6 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.5');
+  assert.strictEqual(Core.VERSION, '3.7.6');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.5');
+  assert.strictEqual(manifest.version, '3.7.6');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -523,6 +523,30 @@ test('getForcedMatePremoveSteps keeps forced premoves on opponent turn when oppo
   g2[7][4] = 'K'; // e1
   assert.ok(Core.countLegalMoves(g2, 'b', 2) >= 2);
   assert.deepStrictEqual(Core.getForcedMatePremoveSteps(g2, ['e8d8', 'e1e2'], 'w', 'b'), []);
+});
+
+test('rollEloInRange produces exact integers within clamped [min, max]', () => {
+  const s = Core.validateSettings({ eloFluctuate: true, eloMin: 2400, eloMax: 1800 });
+  assert.strictEqual(s.eloFluctuate, true);
+  assert.strictEqual(s.eloMin, 1800, 'Expected inverted min/max to swap');
+  assert.strictEqual(s.eloMax, 2400);
+
+  const r1 = Core.rollEloInRange(1800, 2400, () => 0.0567);
+  const r2 = Core.rollEloInRange(1800, 2400, () => 0.2198);
+  assert.strictEqual(r1, 1834);
+  assert.strictEqual(r2, 1932);
+  assert.ok(r1 % 100 !== 0 && r2 % 100 !== 0, 'Expected non-round exact integer Elo values');
+  assert.strictEqual(Core.rollEloInRange(2000, 2000, () => 0.5), 2000);
+});
+
+test('Frosted glass covers nested inputs, fields, toggle rows, and popup requests permissions', () => {
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  for (const sel of ['.ep-field', '.ep-toggle-row', '.ep-inp', '.ep-sel', '.ep-line-item', '.ep-hist-item', '.ep-style-card', '.ep-diag-pre']) {
+    assert.ok(sb.includes(`.ep-root.ep-glass ${sel}`), `Missing frosted glass rule for ${sel}`);
+  }
+  const pop = fs.readFileSync(path.join(__dirname, '..', 'extension/popup.js'), 'utf8');
+  assert.ok(pop.includes('permissions.contains') && pop.includes('permissions.request'), 'Popup must check & request site permissions');
+  assert.ok(sb.includes('id="ep-elo-min"') && sb.includes('id="ep-elo-max"') && !sb.includes('type="range"'), 'Elo range must use number inputs, not sliders');
 });
 
 if (process.exitCode) {

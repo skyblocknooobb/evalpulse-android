@@ -6,56 +6,80 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      width: 248px;
+      width: 264px;
       padding: 14px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #0e0e10;
-      color: #eceae4;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0E0E10;
+      color: #F5F5F7;
     }
     .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-    .brand { font-weight: 700; font-size: 14px; letter-spacing: 0.01em; color: #eceae4; }
+    .brand { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; color: #F5F5F7; }
     .ver {
       font-family: ui-monospace, monospace;
       font-size: 10px;
       padding: 2px 6px;
-      border-radius: 4px;
-      background: #242424;
-      border: 1px solid rgba(84,84,88,0.52);
-      color: #9c9a94;
+      border-radius: 5px;
+      background: #1C1C1E;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #8E8E93;
     }
     .site {
       font-size: 12px;
-      color: #c8c5be;
-      background: #1c1c1e;
-      border: 1px solid rgba(84,84,88,0.52);
-      border-radius: 6px;
+      color: #F5F5F7;
+      background: #1C1C1E;
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 8px;
       padding: 8px 10px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
+    .hint {
+      display: none;
+      font-size: 11px;
+      line-height: 1.35;
+      color: #FFD60A;
+      background: rgba(255,214,10,0.12);
+      border: 1px solid rgba(255,214,10,0.32);
+      border-radius: 8px;
+      padding: 7px 9px;
+      margin-bottom: 8px;
+    }
+    .hint.ok {
+      color: #30D158;
+      background: rgba(48,209,88,0.12);
+      border-color: rgba(48,209,88,0.32);
+    }
+    .hint.vis { display: block; }
     .btn {
       width: 100%;
-      padding: 8px 10px;
-      border-radius: 6px;
+      padding: 9px 10px;
+      border-radius: 8px;
       font-weight: 600;
       font-size: 12px;
       cursor: pointer;
       margin-bottom: 6px;
+      transition: opacity 0.15s ease, background 0.15s ease;
     }
-    .btn-primary { background: #6e9c66; color: #111510; border: 0; }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-primary { background: #30D158; color: #0E0E10; border: 0; }
+    .btn-perm { background: #F5A623; color: #0E0E10; border: 0; display: none; }
+    .btn-perm.vis { display: block; }
     .btn-sec {
-      background: #1c1c1e;
-      color: #eceae4;
-      border: 1px solid rgba(84,84,88,0.52);
+      background: #1C1C1E;
+      color: #F5F5F7;
+      border: 1px solid rgba(255,255,255,0.12);
     }
-    .foot { font-size: 10px; color: #787670; text-align: center; margin-top: 6px; }
+    .btn-sec:hover:not(:disabled) { background: #2C2C2E; }
+    .foot { font-size: 10px; color: #8E8E93; text-align: center; margin-top: 6px; }
   </style>
 </head>
 <body>
   <div class="hdr">
     <span class="brand">EvalPulse</span>
-    <span class="ver">v3.7.5</span>
+    <span class="ver">v3.7.6</span>
   </div>
   <div class="site" id="site-lbl">Checking active tab…</div>
+  <div class="hint" id="perm-hint"></div>
+  <button type="button" class="btn btn-perm" id="btn-grant-perm">Grant Site Permission</button>
   <button type="button" class="btn btn-primary" id="btn-toggle-sidebar">Toggle Sidebar</button>
   <button type="button" class="btn btn-sec" id="btn-toggle-analysis">Start / Stop Analysis</button>
   <div class="foot">Free · Open Source · Local Stockfish</div>

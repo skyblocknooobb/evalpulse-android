@@ -123,9 +123,18 @@
       ? src.activeTab
       : 'analyze';
 
+    const rawEloMin = clampInt(src.eloMin, LIMITS.elo.min, LIMITS.elo.max, 1800);
+    const rawEloMax = clampInt(src.eloMax, LIMITS.elo.min, LIMITS.elo.max, 2400);
+    const eloMin = Math.min(rawEloMin, rawEloMax);
+    const eloMax = Math.max(rawEloMin, rawEloMax);
+    const eloFluctuate = Boolean(src.eloFluctuate);
+
     return {
       elo: isMaxElo ? LIMITS.elo.max : eloInput,
       isMaxElo,
+      eloFluctuate,
+      eloMin,
+      eloMax,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
       hash: clampInt(src.hash, LIMITS.hash.min, LIMITS.hash.max, LIMITS.hash.def),
@@ -1230,6 +1239,21 @@
     return steps;
   }
 
+  /**
+   * Pick an exact integer Elo within [minElo, maxElo] (inclusive).
+   * Optional rng() lets tests verify behavior deterministically.
+   */
+  function rollEloInRange(minElo, maxElo, rng) {
+    const a = clampInt(minElo, LIMITS.elo.min, LIMITS.elo.max, 1800);
+    const b = clampInt(maxElo, LIMITS.elo.min, LIMITS.elo.max, 2400);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (lo === hi) return lo;
+    const r = typeof rng === 'function' ? rng() : Math.random();
+    const clampedR = Math.max(0, Math.min(0.999999999, Number(r) || 0));
+    return lo + Math.floor(clampedR * (hi - lo + 1));
+  }
+
   function getPersonalityMaxGapCp(elo) {
     const e = Math.max(600, Math.min(3200, Number(elo) || 1600));
     if (e >= 2600) return 22;
@@ -1249,7 +1273,7 @@
   }
 
   const api = {
-    VERSION: '3.7.5',
+    VERSION: '3.7.6',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1281,6 +1305,7 @@
     applyUciToGrid,
     countLegalMoves,
     getForcedMatePremoveSteps,
+    rollEloInRange,
     getPersonalityMaxGapCp
   };
 
