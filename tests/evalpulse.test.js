@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.8 Core & Regression Tests');
+console.log('EvalPulse v3.8.0 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.8');
+  assert.strictEqual(Core.VERSION, '3.8.0');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.8');
+  assert.strictEqual(manifest.version, '3.8.0');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -468,7 +468,7 @@ test('Move classification removed cleanly and UI grids are balanced (4x2 Elo, 3x
   assert.ok(!sb.includes('buildClassificationGlyph'), 'Classification glyph renderer should be removed');
   assert.ok(!sb.includes('Core.classifyMove'), 'classifyMove call should be removed');
   assert.ok(sb.includes('data-elo="2800"'), 'Expected 2800 Elo preset for 4x2 grid');
-  assert.ok(sb.includes('id="ep-qt-auto"'), 'Expected Auto-Start quick toggle chip');
+  assert.ok(sb.includes('id="ep-qt-max"'), 'Expected Auto-Start quick toggle chip');
   assert.ok(!sb.includes('id="ep-pill-readout"'), 'Mini readout checkbox should stay removed');
   assert.ok(sb.includes('#F5A623'), 'Expected high-contrast Amber Alt #1 arrow');
 });
@@ -569,13 +569,60 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.strictEqual(s.arrowColors.alt, '#00FF88');
 
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
-  assert.ok(sb.includes('id="ep-showmax"'), 'Missing 3200 Max Best Arrow toggle');
+  assert.ok(sb.includes('id="ep-alt-source"'), 'Missing Alt #1 Source selector');
   assert.ok(sb.includes('id="ep-arrow-colors-card"') && sb.includes('id="ep-arrow-reset"'), 'Missing Arrow Colors card / reset');
-  assert.ok(sb.includes('id="ep-sw-maxBest"'), 'Missing 3200 Best swatch in About Arrow Legend');
+  assert.ok(sb.includes('id="ep-qt-max"'), 'Missing 3200 Alt quick chip on Analyze');
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(rm.includes('- **v3.7.6**:') && rm.includes('- **v3.7.7**:') && rm.includes('- **v3.7.8**:'), 'README changelog labels must be distinct');
+});
+
+test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
+  const kn = Core.computeArrowCoords('g1f3', false);
+  assert.strictEqual(kn.isKnight, true, 'Expected g1f3 to be detected as knight move');
+  assert.ok(kn.pathD && kn.pathD.includes(' Q '), 'Expected rounded quadratic corner in knight SVG path');
+  const st = Core.computeArrowCoords('e2e4', false);
+  assert.strictEqual(st.isKnight, false, 'Expected e2e4 to be straight');
+
+  assert.strictEqual(Core.LIMITS.threads.max, 8);
+  assert.strictEqual(Core.LIMITS.hash.max, 512);
+  assert.strictEqual(Core.LIMITS.hash.def, 64);
+
+  const s = Core.validateSettings({ altArrowSource: 'max' });
+  assert.strictEqual(s.altArrowSource, 'max');
+
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('lastDepth >= 8 && now - lastLiveRenderTs > 280'), 'Expected Depth-18 flicker throttle');
+  assert.ok(!sb.includes('(toggleable in Engine tab)'), 'Removed redundant hint from About Arrow Legend');
+});
+
+test('v3.8.0 personality trait scoring and TakeTakeTake mid-game orientation lock', () => {
+  assert.ok(Core.getPersonalityMaxGapCp(1800) > Core.getPersonalityMaxGapCp(2600));
+  assert.strictEqual(Core.getPersonalityMaxGapCp(2600), 35);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1800), 80);
+
+  // Build position where Tal prefers queen-side attacking capture near king and Karpov prefers quiet move
+  const g = Array.from({ length: 8 }, () => Array(8).fill(null));
+  g[0][6] = 'k'; // g8
+  g[2][5] = 'n'; // f6 (black knight)
+  g[3][6] = 'Q'; // g5 (white queen)
+  g[7][4] = 'K'; // e1
+  g[6][4] = 'P'; // e2
+  g[7][1] = 'N'; // b1 (undeveloped knight)
+  const cands = [
+    { move: 'e2e3', cp: 10 }, // quiet pawn move (Karpov)
+    { move: 'g5f6', cp: 5 },  // capture near enemy king (Tal)
+    { move: 'b1c3', cp: 8 }   // minor development from home rank (Fischer)
+  ];
+  const talPick = Core.pickPersonalityMove(cands, g, 'tal', 'w', 1800);
+  const karpovPick = Core.pickPersonalityMove(cands, g, 'karpov', 'w', 1800);
+  assert.strictEqual(talPick.cand.move, 'g5f6', `Expected Tal to take attacking capture, got ${talPick.cand.move}`);
+  assert.strictEqual(karpovPick.cand.move, 'e2e3', `Expected Karpov to play quiet move, got ${karpovPick.cand.move}`);
+
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('lockTttColor'), 'Missing TakeTakeTake mid-game orientation lock');
+  assert.ok(sb.includes('hasSanParity'), 'Missing SAN parity guard over clock heuristic');
 });
 
 if (process.exitCode) {

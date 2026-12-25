@@ -101,7 +101,7 @@
 
   function buildSearchCommands(fen, elo, depth, multiPv, threads, hashMb, isMaxElo) {
     const safeThreads = clamp(threads, 1, 4, 1);
-    const safeHash = clamp(hashMb, 16, 256, 32);
+    const safeHash = clamp(hashMb, 16, 512, 64);
     const safeMultiPv = clamp(multiPv, 1, 4, 2);
     const safeDepth = clamp(depth, 1, 30, 14);
     const safeElo = clamp(elo, 600, 3200, 1600);

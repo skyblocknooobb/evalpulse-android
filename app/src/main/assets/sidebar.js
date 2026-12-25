@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV378Injected) return;
+  if (window.__epV380Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV378Injected = true;
+  window.__epV380Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -791,7 +791,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v378-style';
+  css.id = 'ep-v380-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1585,7 +1585,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.8 Analyze QoL Cards */
+    /* v3.8.0 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1947,7 +1947,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.8</span>
+          <span class="ep-ver">v3.8.0</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2055,7 +2055,7 @@
           <div class="ep-chip-row c3">
             <button type="button" class="ep-chip" id="ep-qt-thr">Threat</button>
             <button type="button" class="ep-chip" id="ep-qt-eng">Alt #1</button>
-            <button type="button" class="ep-chip" id="ep-qt-auto">Auto-Start</button>
+            <button type="button" class="ep-chip" id="ep-qt-max">3200 Alt</button>
           </div>
 
           <!-- Recent Eval Log -->
@@ -2113,6 +2113,8 @@
                 <option value="2" ${settings.threads === 2 ? 'selected' : ''}>2 Threads</option>
                 <option value="3" ${settings.threads === 3 ? 'selected' : ''}>3 Threads</option>
                 <option value="4" ${settings.threads === 4 ? 'selected' : ''}>4 Threads</option>
+                <option value="6" ${settings.threads === 6 ? 'selected' : ''}>6 Threads</option>
+                <option value="8" ${settings.threads === 8 ? 'selected' : ''}>8 Threads</option>
               </select>
             </div>
             <div class="ep-field">
@@ -2146,10 +2148,13 @@
             <span>Show Engine #1 Alt Arrow</span>
             <input type="checkbox" id="ep-showeng" ${settings.showEngineLine ? 'checked' : ''}>
           </label>
-          <label class="ep-toggle-row">
-            <span>Show 3200 Max Best Arrow</span>
-            <input type="checkbox" id="ep-showmax" ${settings.showMaxBestArrow ? 'checked' : ''}>
-          </label>
+          <div class="ep-field">
+            <label class="ep-lbl" for="ep-alt-source">Alt #1 Arrow Source</label>
+            <select class="ep-sel" id="ep-alt-source">
+              <option value="active" ${settings.altArrowSource === 'active' ? 'selected' : ''}>Active Elo</option>
+              <option value="max" ${settings.altArrowSource === 'max' ? 'selected' : ''}>3200 (Max)</option>
+            </select>
+          </div>
 
           <div class="ep-color-card" id="ep-arrow-colors-card">
             <div class="ep-color-hdr">
@@ -2168,13 +2173,6 @@
               <div class="ep-color-ctrl">
                 <span class="ep-color-hex" id="ep-hex-alt">${getArrowColors().alt}</span>
                 <input type="color" class="ep-color-well" id="ep-col-alt" value="${getArrowColors().alt}" aria-label="Alt 1 arrow color">
-              </div>
-            </div>
-            <div class="ep-color-row">
-              <span>3200 Elo Best Move</span>
-              <div class="ep-color-ctrl">
-                <span class="ep-color-hex" id="ep-hex-maxBest">${getArrowColors().maxBest}</span>
-                <input type="color" class="ep-color-well" id="ep-col-maxBest" value="${getArrowColors().maxBest}" aria-label="3200 best move arrow color">
               </div>
             </div>
             <div class="ep-color-row">
@@ -2203,7 +2201,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.8</div>
+          <div class="ep-about-sec">EvalPulse v3.8.0</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2228,8 +2226,7 @@
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
             <li><span class="ep-swatch" id="ep-sw-primary" style="background:${getArrowColors().primary};"></span><b>Primary:</b> Recommended move for selected style</li>
-            <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 engine line for your active Elo</li>
-            <li><span class="ep-swatch" id="ep-sw-maxBest" style="background:${getArrowColors().maxBest};"></span><b>3200 Best:</b> Full-strength 3200 Elo best move (toggleable in Engine tab)</li>
+            <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 line (Active Elo or 3200 Max) — hidden when identical to Primary</li>
             <li><span class="ep-swatch" id="ep-sw-threat" style="background:${getArrowColors().threat};"></span><b>Threat (dashed):</b> Opponent threat / reply</li>
             <li><span class="ep-swatch" id="ep-sw-mate" style="background:${getArrowColors().mate};"></span><b>Forced Mate (numbered dashed):</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
@@ -2250,7 +2247,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.8</span>
+        <span>v3.8.0</span>
       </div>
     </aside>
   `;
@@ -2367,7 +2364,7 @@
   function updateQuickChips() {
     $('ep-qt-thr')?.classList.toggle('act', settings.showThreat);
     $('ep-qt-eng')?.classList.toggle('act', settings.showEngineLine);
-    $('ep-qt-auto')?.classList.toggle('act', settings.autoStart);
+    $('ep-qt-max')?.classList.toggle('act', settings.altArrowSource === 'max');
     const activeElo = settings.isMaxElo ? 3200 : settings.elo;
     document.querySelectorAll('#ep-elo-presets .ep-chip').forEach(btn => {
       btn.classList.toggle('act', parseInt(btn.dataset.elo, 10) === activeElo);
@@ -2643,27 +2640,26 @@
     function addArrow(uci, color, markerId, width, dashed, opacity, casing) {
       const c = Core.computeArrowCoords(uci, flipped);
       if (!c) return null;
-      // Thin dark outer outline on all arrows so any custom color pops on every board theme
+      const dAttr = c.pathD || `M ${c.x1.toFixed(1)} ${c.y1.toFixed(1)} L ${c.x2.toFixed(1)} ${c.y2.toFixed(1)}`;
+      // Thin dark outer outline on all arrows (straight & L-shaped knight paths)
       if (casing !== false) {
-        const bgLine = document.createElementNS(svgNS, 'line');
-        bgLine.setAttribute('x1', c.x1.toFixed(1));
-        bgLine.setAttribute('y1', c.y1.toFixed(1));
-        bgLine.setAttribute('x2', c.x2.toFixed(1));
-        bgLine.setAttribute('y2', c.y2.toFixed(1));
-        bgLine.setAttribute('stroke', 'rgba(14, 14, 16, 0.72)');
-        bgLine.setAttribute('stroke-width', String(width + 4));
-        bgLine.setAttribute('stroke-linecap', 'round');
-        if (dashed) bgLine.setAttribute('stroke-dasharray', '14 12');
-        svg.appendChild(bgLine);
+        const bgPath = document.createElementNS(svgNS, 'path');
+        bgPath.setAttribute('d', dAttr);
+        bgPath.setAttribute('fill', 'none');
+        bgPath.setAttribute('stroke', 'rgba(14, 14, 16, 0.72)');
+        bgPath.setAttribute('stroke-width', String(width + 4));
+        bgPath.setAttribute('stroke-linecap', 'round');
+        bgPath.setAttribute('stroke-linejoin', 'round');
+        if (dashed) bgPath.setAttribute('stroke-dasharray', '14 12');
+        svg.appendChild(bgPath);
       }
-      const line = document.createElementNS(svgNS, 'line');
-      line.setAttribute('x1', c.x1.toFixed(1));
-      line.setAttribute('y1', c.y1.toFixed(1));
-      line.setAttribute('x2', c.x2.toFixed(1));
-      line.setAttribute('y2', c.y2.toFixed(1));
+      const line = document.createElementNS(svgNS, 'path');
+      line.setAttribute('d', dAttr);
+      line.setAttribute('fill', 'none');
       line.setAttribute('stroke', color);
       line.setAttribute('stroke-width', String(width));
       line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
       if (opacity != null) line.setAttribute('stroke-opacity', String(opacity));
       if (dashed) line.setAttribute('stroke-dasharray', '14 12');
       line.setAttribute('marker-end', `url(#${markerId})`);
@@ -2728,11 +2724,9 @@
       }
     }
 
-    if (maxArrowMove && maxArrowMove !== primary && maxArrowMove !== engineTop) {
-      addArrow(maxArrowMove, col.maxBest, 'ep-arr-b', 11, false, 0.92, true);
-    }
-    if (settings.showEngineLine && engineTop && engineTop !== primary) {
-      addArrow(engineTop, col.alt, 'ep-arr-m', 12, false, 0.95, true);
+    const resolvedAlt = (settings.altArrowSource === 'max' && maxBest) ? maxBest : engineTop;
+    if (settings.showEngineLine && resolvedAlt && resolvedAlt !== primary) {
+      addArrow(resolvedAlt, col.alt, 'ep-arr-m', 12, false, 0.95, true);
     }
     if (settings.showThreat && threat) {
       addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true);
@@ -2860,7 +2854,7 @@
         if (mpv === 1) predictedReply = reply;
 
         const now = Date.now();
-        if (lastDepth >= 6 && now - lastLiveRenderTs > 85) {
+        if (lastDepth >= 8 && now - lastLiveRenderTs > 280) {
           lastLiveRenderTs = now;
           const list = Object.keys(pvCandidates).map(Number).sort((a, b) => a - b).map(k => pvCandidates[k]);
           renderAnalysis(list, false);
@@ -2874,7 +2868,7 @@
         renderAnalysis(list, true);
       }
       // Fast optional 3200 Elo (Max) best-move arrow pass on player's turn when Elo is capped/fluctuating
-      if (settings.showMaxBestArrow && currentSide === playerColor && !settings.isMaxElo && lastFen && hasNativeBridge() && window.NativeStockfish.analyze) {
+      if (settings.showEngineLine && settings.altArrowSource === 'max' && currentSide === playerColor && !settings.isMaxElo && lastFen && hasNativeBridge() && window.NativeStockfish.analyze) {
         try {
           const maxDepth = Math.min(settings.depth, 16);
           const mRet = window.NativeStockfish.analyze(lastFen, 3200, maxDepth, 1, settings.threads, settings.hash, true);
@@ -2963,22 +2957,22 @@
     attachBoardObservers(board);
     updateBoardStatus();
 
-    const newPlayerColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
-    const orientationChanged = newPlayerColor !== playerColor;
-    playerColor = newPlayerColor;
-
     const ng = ADAPTER.getGrid(board);
     if (!ng) return;
     const np = Core.gridToPlacement(ng);
-    if (SITE === 'taketaketake.com' && getActiveManualFlip() === null && autoDetectedTttFlip === null) {
-      const recheckColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
-      if (recheckColor !== playerColor) {
-        playerColor = recheckColor;
-      }
+    const isFreshStart = (np === Core.START_PLACEMENT);
+    const lockTttColor = (SITE === 'taketaketake.com' && getActiveManualFlip() === null && !isFreshStart && lastPlacement !== '' && autoDetectedTttFlip !== null);
+
+    let newPlayerColor = ADAPTER.isFlipped(board) ? 'b' : 'w';
+    if (lockTttColor) {
+      newPlayerColor = playerColor;
     }
+    const orientationChanged = newPlayerColor !== playerColor;
+    playerColor = newPlayerColor;
 
     if (!force && !orientationChanged && np === lastPlacement) {
-      const clkSide = ADAPTER.detectActiveClockSide(playerColor);
+      const hasSanParity = Boolean(lastSanState && lastSanState.plyCount > 0);
+      const clkSide = hasSanParity ? null : ADAPTER.detectActiveClockSide(playerColor);
       if (clkSide && clkSide !== currentSide) {
         currentSide = clkSide;
         updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
@@ -3480,13 +3474,22 @@
     applyTheme();
     saveSettings();
   };
-  const qtAuto = $('ep-qt-auto');
-  if (qtAuto) {
-    qtAuto.onclick = () => {
-      settings.autoStart = !settings.autoStart;
-      const chk = $('ep-autostart'); if (chk) chk.checked = settings.autoStart;
+  const qtMax = $('ep-qt-max');
+  if (qtMax) {
+    qtMax.onclick = () => {
+      settings.altArrowSource = settings.altArrowSource === 'max' ? 'active' : 'max';
+      settings.showMaxBestArrow = settings.altArrowSource === 'max';
+      const sel = $('ep-alt-source'); if (sel) sel.value = settings.altArrowSource;
+      if (settings.altArrowSource !== 'max') {
+        maxPassRequestId = 0;
+        lastMaxBestMove = null;
+      }
       saveSettings();
       updateQuickChips();
+      redrawActiveArrows();
+      if (settings.altArrowSource === 'max' && running && currentSide === playerColor && !settings.isMaxElo && lastFen) {
+        syncBoardState(true);
+      }
     };
   }
   $('ep-autostart').onchange = e => {
@@ -3532,17 +3535,19 @@
     redrawActiveArrows();
   };
 
-  const showMaxChk = $('ep-showmax');
-  if (showMaxChk) {
-    showMaxChk.onchange = e => {
-      settings.showMaxBestArrow = Boolean(e.target.checked);
-      saveSettings();
-      if (!settings.showMaxBestArrow) {
+  const altSourceSel = $('ep-alt-source');
+  if (altSourceSel) {
+    altSourceSel.onchange = e => {
+      settings.altArrowSource = e.target.value === 'max' ? 'max' : 'active';
+      settings.showMaxBestArrow = settings.altArrowSource === 'max';
+      if (settings.altArrowSource !== 'max') {
         maxPassRequestId = 0;
         lastMaxBestMove = null;
       }
+      saveSettings();
+      updateQuickChips();
       redrawActiveArrows();
-      if (settings.showMaxBestArrow && running && currentSide === playerColor && !settings.isMaxElo && lastFen) {
+      if (settings.altArrowSource === 'max' && running && currentSide === playerColor && !settings.isMaxElo && lastFen) {
         syncBoardState(true);
       }
     };

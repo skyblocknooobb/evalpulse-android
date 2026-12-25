@@ -5,6 +5,16 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 > [!WARNING]
 > **Disclaimer & Boundary:** Let's be direct—given its overlay HUD and real-time analysis, this tool could be misused in live games. **In no way do I condone cheating.** This project was built purely as an open-source technical experiment and local analysis tool. Using real-time engine assistance in games against human opponents violates platform Terms of Service and will result in an account ban. You assume full responsibility for how you use this software. **The author does not provide support for use in live games, and issues opened about bans or account flags will be closed.**
 
+## Highlights (v3.8.0)
+
+- **L-Shaped Knight Arrows & Thin Outlines:** Knight moves render as smooth rounded L-shaped SVG paths (2-square leg first), and every arrow + arrowhead has a thin dark outline for crisp contrast on any board theme.
+- **Merged Alt #1 Arrow (`Active Elo` / `3200 Max`):** Choose whether **Alt #1** shows your active Elo's #1 line or the full-strength **3200 (Max)** best move (also toggleable from the **3200 Alt** quick chip on Analyze). Automatically hides when identical to Primary so duplicate arrows never stack.
+- **Customizable Apple HIG Arrow Colors:** Styled circular color wells for Primary, Alt #1, Threat, and Forced Mate with live hex badges, Reset button, and auto-synced About legend swatches.
+- **Exact Fluctuating Elo (Your Turn Only):** Number-input Min–Max range rolls exact whole integers on your turn only (e.g. `1834`, `1932`). Opponent turns always calculate at **3200 (Max)**.
+- **Engine Defaults & Limits:** Default **2 Threads / 64 MB Hash** (tuned for 2+6 mobile chips like Dimensity 6080 5G), expandable up to **8 Threads / 512 MB Hash** on Android (`libstockfish19.so`). *(Browser extension uses single-threaded Stockfish WASM for cross-origin compatibility.)*
+- **Live Opening Book Hints & Forced-Mate Premoves:** Offline ECO opening recognition with next expected book moves, plus strictly forced-only mate premove arrows (stays visible during the opponent's forced reply).
+- **One-Click Extension Permissions & Frosted Glass UI:** Popup prompts directly for site access (`Allow on <site>`), and Apple HIG Dark/Light Frosted Glass covers every nested card, input, and dropdown.
+
 ## Features
 
 * **100% Open-Source, Free & Local:** No accounts, no subscriptions, no paywalls, and no external engine servers. On Android, Stockfish 19 runs locally on-device (`arm64-v8a`), fetched unmodified from the official upstream release by `.github/workflows/build.yml`.
@@ -38,13 +48,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.8-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.8.0-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.8-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.8.0-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 
@@ -91,3 +101,5 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 - **v3.7.6**: One-click site permission prompt in the extension popup, toggleable exact-integer fluctuating Elo range (number inputs, no sliders), and full Apple HIG Frosted Glass material audit across all nested cards, inputs, and dropdowns.
 - **v3.7.7**: Opponent turn always calculates at 3200 (Max), Fluctuate Elo rolls on your turn only, removed redundant Engine tab Theme dropdown (header sun/moon toggle remains), and added the Fluctuate Elo legend to the About tab.
 - **v3.7.8**: Toggleable 3200 Elo (Max) best-move arrow, customizable Apple HIG color wells for all 5 arrow types (with Reset and live About legend sync), and thin dark outlines on all arrows & arrowheads for visibility on any board theme.
+- **v3.7.9**: L-shaped rounded knight arrows, merged Alt #1 arrow (`Active Elo` / `3200 Max` with zero duplicate stacking), `3200 Alt` quick chip on Analyze, Depth-18 flicker throttle (`d8+ / 280ms`), higher engine limits (`8 Threads / 512 MB Hash`), and updated README highlights.
+- **v3.8.0**: Upgraded personality trait scoring (capture value, core center, minor development from back rank, wider Elo-scaled cp gaps across all sites) and locked TakeTakeTake orientation + SAN move-list parity against mid-game side flips.

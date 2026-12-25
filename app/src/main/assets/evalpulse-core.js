@@ -72,8 +72,8 @@
   const LIMITS = {
     elo: { min: 800, max: 3200, def: 1600 },
     depth: { min: 1, max: 30, def: 14 },
-    threads: { min: 1, max: 4, def: 2 },
-    hash: { min: 16, max: 256, def: 64 },
+    threads: { min: 1, max: 8, def: 2 },
+    hash: { min: 16, max: 512, def: 64 },
     multiPv: { min: 1, max: 4, def: 3 }
   };
 
@@ -136,7 +136,8 @@
       eloFluctuate,
       eloMin,
       eloMax,
-      showMaxBestArrow: Boolean(src.showMaxBestArrow),
+      altArrowSource: src.altArrowSource === 'max' ? 'max' : 'active',
+      showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
       arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
@@ -363,12 +364,17 @@
       const tf = parsed.toFile;
       const pc = (grid && grid[fr] && grid[fr][ff] ? grid[fr][ff] : 'p').toLowerCase();
       const targetPc = (grid && grid[tr] && grid[tr][tf]) ? grid[tr][tf].toLowerCase() : null;
+      const pieceVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
       const isCap = Boolean(targetPc);
+      const capVal = targetPc ? (pieceVals[targetPc] || 1) : 0;
       const isFwd = playerColor === 'w' ? (tr < fr) : (tr > fr);
+      const isCoreCenter = tf >= 3 && tf <= 4 && tr >= 3 && tr <= 4;
       const isCenter = tf >= 2 && tf <= 5 && tr >= 2 && tr <= 5;
       const isDeep = playerColor === 'w' ? (tr <= 3) : (tr >= 4);
       const isPromo = parsed.isPromotion;
       const isCastle = pc === 'k' && Math.abs(tf - ff) === 2;
+      const homeRank = playerColor === 'w' ? 7 : 0;
+      const developsMinor = (pc === 'n' || pc === 'b') && fr === homeRank && tr !== homeRank;
       const distToKing = enemyKingPos ? (Math.abs(tr - enemyKingPos.r) + Math.abs(tf - enemyKingPos.f)) : 8;
       const nearEnemyKing = distToKing <= 3;
 
@@ -377,63 +383,74 @@
       let note = '';
 
       if (p.id === 'tal') {
-        mult = 1.55;
+        mult = 1.65;
         if (drop > baseMaxGap * mult) continue;
-        if (isCap) bonus += 55;
-        if (nearEnemyKing) bonus += 60;
-        if (isDeep && isFwd) bonus += 40;
-        if (isPromo) bonus += 75;
-        if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 18;
+        if (isCap) bonus += 48 + capVal * 10;
+        if (nearEnemyKing) bonus += 72;
+        if (isDeep && isFwd) bonus += 44;
+        if (isPromo) bonus += 85;
+        if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 20;
         note = nearEnemyKing ? 'Tal: Attacking king zone' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative');
       } else if (p.id === 'kasparov') {
-        mult = 1.25;
+        mult = 1.35;
         if (drop > baseMaxGap * mult) continue;
-        if (isCenter) bonus += 42;
-        if (isFwd) bonus += 35;
-        if (isCap) bonus += 30;
-        if (pc === 'r' || pc === 'q' || isPromo) bonus += 25;
-        note = isCenter ? 'Kasparov: Central dominance' : 'Kasparov: Dynamic initiative';
+        if (isCoreCenter) bonus += 56;
+        else if (isCenter) bonus += 38;
+        if (isFwd) bonus += 36;
+        if (isCap) bonus += 26 + capVal * 6;
+        if (pc === 'r' || pc === 'q' || isPromo) bonus += 28;
+        note = isCoreCenter ? 'Kasparov: Central dominance' : 'Kasparov: Dynamic initiative';
       } else if (p.id === 'magnus') {
-        mult = 0.85;
+        mult = 0.95;
         if (drop > baseMaxGap * mult) continue;
-        if (isCenter) bonus += 32;
-        if (!isCap && !isDeep) bonus += 28;
-        if (pc === 'k' || pc === 'r' || isCastle) bonus += 34;
+        if (isCoreCenter) bonus += 38;
+        else if (isCenter) bonus += 26;
+        if (!isCap && !isDeep) bonus += 38;
+        if (pc === 'k' || pc === 'r' || isCastle) bonus += 42;
+        if (developsMinor) bonus += 20;
         note = isCastle ? 'Magnus: King safety first' : 'Magnus: Endgame squeeze';
       } else if (p.id === 'fischer') {
-        mult = 0.80;
-        if (drop > baseMaxGap * mult) continue;
-        if (isCenter) bonus += 48;
-        if (pc === 'b' || pc === 'n') bonus += 32;
-        if (isCastle) bonus += 28;
-        note = 'Fischer: Classical central play';
-      } else if (p.id === 'karpov') {
         mult = 0.90;
         if (drop > baseMaxGap * mult) continue;
-        if (!isCap) bonus += 40;
-        if (isCenter) bonus += 30;
-        if (isCastle || pc === 'p') bonus += 22;
-        note = 'Karpov: Prophylactic restriction';
-      } else if (p.id === 'trickster') {
-        mult = 1.45;
+        if (isCoreCenter) bonus += 58;
+        else if (isCenter) bonus += 38;
+        if (developsMinor) bonus += 46;
+        else if (pc === 'b' || pc === 'n') bonus += 28;
+        if (isCastle) bonus += 34;
+        note = developsMinor ? 'Fischer: Active development' : 'Fischer: Classical central play';
+      } else if (p.id === 'karpov') {
+        mult = 1.05;
         if (drop > baseMaxGap * mult) continue;
-        if (pc === 'n') bonus += 58;
-        if (pc === 'q' || isPromo) bonus += 36;
-        if (nearEnemyKing) bonus += 30;
+        if (!isCap) bonus += 54;
+        if (isCoreCenter) bonus += 34;
+        else if (isCenter) bonus += 24;
+        if (isCastle) bonus += 36;
+        if (pc === 'p' && !isDeep) bonus += 28;
+        if (developsMinor) bonus += 18;
+        note = !isCap ? 'Karpov: Prophylactic restriction' : 'Karpov: Clean positional trade';
+      } else if (p.id === 'trickster') {
+        mult = 1.55;
+        if (drop > baseMaxGap * mult) continue;
+        if (pc === 'n') bonus += 68;
+        if (pc === 'q' || isPromo) bonus += 38;
+        if (nearEnemyKing) bonus += 36;
+        if (isCap) bonus += 18 + capVal * 4;
         note = pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications';
       } else if (p.id === 'bullet') {
-        mult = 1.30;
+        mult = 1.40;
         if (drop > baseMaxGap * mult) continue;
-        if (isCap) bonus += 45;
-        if (isFwd) bonus += 32;
-        if (isCastle || isPromo) bonus += 38;
+        if (isCap) bonus += 50 + capVal * 8;
+        if (isFwd) bonus += 34;
+        if (isCastle || isPromo) bonus += 44;
+        if (developsMinor) bonus += 20;
         note = 'Bullet: Fast forcing tempo';
       } else {
-        mult = 1.10;
+        mult = 1.15;
         if (drop > baseMaxGap * mult) continue;
-        if (isCastle) bonus += 45;
-        if (pc === 'n' || pc === 'b') bonus += 34;
-        if (isCenter) bonus += 26;
+        if (isCastle) bonus += 50;
+        if (developsMinor) bonus += 42;
+        else if (pc === 'n' || pc === 'b') bonus += 24;
+        if (isCenter) bonus += 28;
         note = isCastle ? 'Human: Safe castling' : 'Human: Natural development';
       }
 
@@ -463,17 +480,51 @@
     const y1 = (8 - fy + 0.5) * 100;
     const x2 = (tx - 0.5) * 100;
     const y2 = (8 - ty + 0.5) * 100;
+    const df = Math.abs(tx - fx);
+    const dr = Math.abs(ty - fy);
+    const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
     const len = Math.hypot(x2 - x1, y2 - y1);
     if (len < 1) return null;
     const ux = (x2 - x1) / len;
     const uy = (y2 - y1) / len;
+    let sx = x1 + ux * 18;
+    let sy = y1 + uy * 18;
+    let ex = x2 - ux * 24;
+    let ey = y2 - uy * 24;
+    let pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    let bendX = null;
+    let bendY = null;
+    if (isKnight) {
+      // Take the 2-square leg first, round the corner smoothly, enter target square perpendicularly
+      const horizFirst = df === 2;
+      bendX = horizFirst ? x2 : x1;
+      bendY = horizFirst ? y1 : y2;
+      const d1x = Math.sign(bendX - x1);
+      const d1y = Math.sign(bendY - y1);
+      const d2x = Math.sign(x2 - bendX);
+      const d2y = Math.sign(y2 - bendY);
+      const r = 18;
+      sx = x1 + d1x * 18;
+      sy = y1 + d1y * 18;
+      const c1x = bendX - d1x * r;
+      const c1y = bendY - d1y * r;
+      const c2x = bendX + d2x * r;
+      const c2y = bendY + d2y * r;
+      ex = x2 - d2x * 26;
+      ey = y2 - d2y * 26;
+      pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${c1x.toFixed(1)} ${c1y.toFixed(1)} Q ${bendX.toFixed(1)} ${bendY.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    }
     return {
-      x1: x1 + ux * 18,
-      y1: y1 + uy * 18,
-      x2: x2 - ux * 24,
-      y2: y2 - uy * 24,
+      x1: sx,
+      y1: sy,
+      x2: ex,
+      y2: ey,
       txCenter: x2,
       tyCenter: y2,
+      isKnight,
+      bendX,
+      bendY,
+      pathD,
       len,
       ux,
       uy,
@@ -1285,11 +1336,11 @@
 
   function getPersonalityMaxGapCp(elo) {
     const e = Math.max(600, Math.min(3200, Number(elo) || 1600));
-    if (e >= 2600) return 22;
-    if (e >= 2200) return 38;
-    if (e >= 1800) return 60;
-    if (e >= 1400) return 90;
-    return 135;
+    if (e >= 2600) return 35;
+    if (e >= 2200) return 55;
+    if (e >= 1800) return 80;
+    if (e >= 1400) return 115;
+    return 160;
   }
 
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
@@ -1302,7 +1353,7 @@
   }
 
   const api = {
-    VERSION: '3.7.8',
+    VERSION: '3.8.0',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
