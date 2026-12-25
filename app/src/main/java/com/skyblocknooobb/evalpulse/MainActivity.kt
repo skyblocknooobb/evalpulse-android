@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.8.0"
+        private const val APP_VERSION = "3.9.1"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
     }
 

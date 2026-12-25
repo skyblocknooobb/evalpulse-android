@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV380Injected) return;
+  if (window.__epV391Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV380Injected = true;
+  window.__epV391Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -67,6 +67,7 @@
   let lastOpeningName = '';
   let lastOpeningStyle = '';
   let lastOpeningBookHint = '';
+  let lastOpeningNextMoves = [];
   const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
   let lastMoveListRaw = '';
   let lastParsedMoves = [];
@@ -791,7 +792,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v380-style';
+  css.id = 'ep-v391-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1585,7 +1586,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.8.0 Analyze QoL Cards */
+    /* v3.9.1 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1947,7 +1948,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.8.0</span>
+          <span class="ep-ver">v3.9.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2201,7 +2202,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.8.0</div>
+          <div class="ep-about-sec">EvalPulse v3.9.1</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2247,7 +2248,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.8.0</span>
+        <span>v3.9.1</span>
       </div>
     </aside>
   `;
@@ -2407,11 +2408,14 @@
           lastOpeningName = info.name;
           lastOpeningStyle = info.style || '';
           if (info.nextMoves && info.nextMoves.length > 0) {
+            lastOpeningNextMoves = info.nextMoves.slice();
             lastOpeningBookHint = `Book: ${info.nextMoves.join(' · ')}`;
           } else {
+            lastOpeningNextMoves = [];
             lastOpeningBookHint = '';
           }
         } else {
+          lastOpeningNextMoves = [];
           lastOpeningBookHint = '';
         }
       } else if (fen && fen.startsWith(Core.START_PLACEMENT)) {
@@ -2419,7 +2423,8 @@
         lastParsedMoves = [];
         lastOpeningName = '';
         lastOpeningStyle = '';
-    lastOpeningBookHint = '';
+        lastOpeningNextMoves = [];
+        lastOpeningBookHint = '';
       }
       openEl.textContent = lastOpeningName || '—';
       if (styleEl) styleEl.textContent = lastOpeningStyle || '';
@@ -2771,7 +2776,12 @@
     if (currentSide === playerColor) {
       updateTurnBadge('you');
       const g = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
-      const picked = Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false));
+      const bookPick = (lastOpeningNextMoves.length > 0 && Core.pickBookVerifiedCandidate)
+        ? Core.pickBookVerifiedCandidate(list, g, lastOpeningNextMoves, 28)
+        : null;
+      const picked = bookPick
+        ? { cand: bookPick.cand, note: `Book · ${lastOpeningName || 'Theory'} (${bookPick.bookSan})` }
+        : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false));
       if (!picked) return;
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);

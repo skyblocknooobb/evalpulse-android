@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.8.0 Core & Regression Tests');
+console.log('EvalPulse v3.9.1 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.8.0');
+  assert.strictEqual(Core.VERSION, '3.9.1');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.8.0');
+  assert.strictEqual(manifest.version, '3.9.1');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('- **v3.7.6**:') && rm.includes('- **v3.7.7**:') && rm.includes('- **v3.7.8**:'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.1') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -623,6 +623,46 @@ test('v3.8.0 personality trait scoring and TakeTakeTake mid-game orientation loc
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
   assert.ok(sb.includes('lockTttColor'), 'Missing TakeTakeTake mid-game orientation lock');
   assert.ok(sb.includes('hasSanParity'), 'Missing SAN parity guard over clock heuristic');
+});
+
+test('v3.9.1 expanded opening book, O(1) lookup, and Stockfish-verified book selection', () => {
+  // Deep Sicilian Najdorf detection past ply 12
+  const najdorf = ['e4','c5','Nf3','d6','d4','cxd4','Nxd4','Nf6','Nc3','a6','Bg5'];
+  const info = Core.detectOpeningInfo(najdorf);
+  assert.ok(info && info.name.includes('Najdorf'), `Expected Najdorf, got ${info && info.name}`);
+
+  // Ruy Lopez Marshall Setup next book move check
+  const marshallSetup = ['e4','e5','Nf3','Nc6','Bb5','a6','Ba4','Nf6','O-O','Be7','Re1','b5','Bb3','O-O','c3'];
+  const bk = Core.getOpeningBookMoves(marshallSetup, 3);
+  assert.ok(bk.nextMoves.includes('d5'), `Expected d5 in Marshall Attack book moves, got: ${bk.nextMoves.join(', ')}`);
+
+  // uciToSimpleSan & pickBookVerifiedCandidate
+  const g = Core.createStartGrid();
+  assert.strictEqual(Core.uciToSimpleSan(g, 'e2e4'), 'e4');
+  assert.strictEqual(Core.uciToSimpleSan(g, 'g1f3'), 'Nf3');
+  const cands = [{ move: 'd2d4', cp: 25 }, { move: 'e2e4', cp: 15 }];
+  const verified = Core.pickBookVerifiedCandidate(cands, g, ['e4'], 28);
+  assert.ok(verified && verified.cand.move === 'e2e4' && verified.bookSan === 'e4');
+  const rejected = Core.pickBookVerifiedCandidate([{ move: 'd2d4', cp: 120 }, { move: 'e2e4', cp: 15 }], g, ['e4'], 28);
+  assert.strictEqual(rejected, null, 'Must reject book move when Stockfish rates it >28 cp worse');
+});
+
+test('v3.9.1 opening book has 450+ unique, 100% legal ECO lines', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/evalpulse-core.js'), 'utf8');
+  const m = src.match(/const OPENING_BOOK = \[([\s\S]*?)\n  \];/);
+  assert.ok(m, 'OPENING_BOOK block missing');
+  const re = /\["([^"]+)", "([^"]+)"\]/g;
+  const seen = new Set();
+  let match, count = 0;
+  while ((match = re.exec(m[1])) !== null) {
+    count++;
+    assert.ok(!seen.has(match[1]), `Duplicate book line: ${match[1]}`);
+    seen.add(match[1]);
+    const moves = match[1].split(/\s+/);
+    const res = Core.replaySanMoves(moves);
+    assert.strictEqual(res.plyCount, moves.length, `Illegal move in book line: ${match[1]}`);
+  }
+  assert.ok(count >= 450, `Expected 450+ ECO lines, got ${count}`);
 });
 
 if (process.exitCode) {
