@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV376Injected) return;
+  if (window.__epV377Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV376Injected = true;
+  window.__epV377Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -155,18 +155,22 @@
 
   function nativeAnalyze(fen) {
     setSearchingState(true);
-    const effElo = getEffectiveElo(true);
+    const isOppTurn = (typeof currentSide !== 'undefined' && typeof playerColor !== 'undefined' && currentSide !== playerColor);
+    // Only roll a new fluctuating Elo on the player's turn; opponent turn always calculates at 3200 (Max)
+    const playerElo = getEffectiveElo(!isOppTurn);
+    const engineElo = isOppTurn ? 3200 : playerElo;
+    const engineMax = isOppTurn ? true : Boolean(settings.isMaxElo);
     updateSummaryLabels();
     try {
       if (hasNativeBridge() && window.NativeStockfish.analyze) {
         const ret = window.NativeStockfish.analyze(
           fen,
-          effElo,
+          engineElo,
           settings.depth,
           settings.multiPv,
           settings.threads,
           settings.hash,
-          settings.isMaxElo
+          engineMax
         );
         if (typeof ret === 'number' && ret > 0) {
           currentRequestId = ret;
@@ -774,7 +778,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v376-style';
+  css.id = 'ep-v377-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1495,7 +1499,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.6 Analyze QoL Cards */
+    /* v3.7.7 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1857,7 +1861,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.6</span>
+          <span class="ep-ver">v3.7.7</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2040,16 +2044,6 @@
             <div class="ep-err" id="ep-multipv-err"></div>
           </div>
 
-          <div class="ep-field">
-            <label class="ep-lbl" for="ep-theme-sel">Theme</label>
-            <select class="ep-sel" id="ep-theme-sel">
-              <option value="dark" ${settings.theme === 'dark' ? 'selected' : ''}>Dark</option>
-              <option value="light" ${settings.theme === 'light' ? 'selected' : ''}>Light</option>
-              <option value="auto" ${settings.theme === 'auto' ? 'selected' : ''}>System Auto</option>
-            </select>
-          </div>
-
-
           <label class="ep-toggle-row">
             <span>Frosted Glass UI</span>
             <input type="checkbox" id="ep-glass-mode" ${settings.glassMode ? 'checked' : ''}>
@@ -2077,7 +2071,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.6</div>
+          <div class="ep-about-sec">EvalPulse v3.7.7</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2089,6 +2083,14 @@
             <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
             <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
             <li><b>MultiPV (1–4):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, or <b>3</b> for style variety and alternative lines.</li>
+          </ul>
+
+          <div class="ep-about-sec">Fluctuate Elo Legend</div>
+          <ul class="ep-about-list">
+            <li><b>Exact Range:</b> Rolls any whole integer inside your <b>Min–Max</b> Elo inputs (e.g. <code>1834</code>, <code>1932</code>), not just round hundreds.</li>
+            <li><b>Your Turn Only:</b> Your rolled Elo stays locked during the opponent's turn and only rolls a new number when it becomes your turn again.</li>
+            <li><b>Opponent Strength:</b> The opponent's turn always calculates at <b>3200 (Max)</b> so threat arrows and forced-mate replies use full Stockfish strength.</li>
+            <li><b>Engine Limit:</b> Stockfish 19's <code>UCI_Elo</code> accepts exact integers inside <b>1320–3190</b>. Below 1320, Stockfish clamps to 1320 while style selection continues scaling lower.</li>
           </ul>
 
           <div class="ep-about-sec">Arrow Legend</div>
@@ -2115,7 +2117,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.6</span>
+        <span>v3.7.7</span>
       </div>
     </aside>
   `;
@@ -2133,8 +2135,6 @@
     }
     root.classList.toggle('ep-theme-light', useLight);
     root.classList.toggle('ep-glass', Boolean(settings.glassMode));
-    const sel = $('ep-theme-sel');
-    if (sel && sel.value !== settings.theme) sel.value = settings.theme;
   }
 
   function getSitePillTopPct() {
@@ -3306,14 +3306,6 @@
     saveSettings();
     nativeSetOption('Threads', settings.threads);
   };
-
-  $('ep-theme-sel').onchange = e => {
-    settings.theme = e.target.value;
-    applyTheme();
-    saveSettings();
-  };
-
-
 
   $('ep-glass-mode').onchange = e => {
     settings.glassMode = e.target.checked;

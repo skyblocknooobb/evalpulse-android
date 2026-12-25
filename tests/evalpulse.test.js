@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.6 Core & Regression Tests');
+console.log('EvalPulse v3.7.7 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.6');
+  assert.strictEqual(Core.VERSION, '3.7.7');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.6');
+  assert.strictEqual(manifest.version, '3.7.7');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -547,6 +547,15 @@ test('Frosted glass covers nested inputs, fields, toggle rows, and popup request
   const pop = fs.readFileSync(path.join(__dirname, '..', 'extension/popup.js'), 'utf8');
   assert.ok(pop.includes('permissions.contains') && pop.includes('permissions.request'), 'Popup must check & request site permissions');
   assert.ok(sb.includes('id="ep-elo-min"') && sb.includes('id="ep-elo-max"') && !sb.includes('type="range"'), 'Elo range must use number inputs, not sliders');
+});
+
+test('v3.7.7 opponent turn uses 3200, Theme dropdown removed, About has Fluctuate Elo legend', () => {
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('const engineElo = isOppTurn ? 3200 : playerElo;'), 'Opponent turn must use 3200');
+  assert.ok(sb.includes('const engineMax = isOppTurn ? true : Boolean(settings.isMaxElo);'), 'Opponent turn must use isMaxElo=true');
+  assert.ok(sb.includes('getEffectiveElo(!isOppTurn)'), 'Fluctuate Elo must only roll on player turn');
+  assert.ok(!sb.includes('ep-theme-sel'), 'Redundant Engine tab Theme dropdown must be removed');
+  assert.ok(sb.includes('Fluctuate Elo Legend'), 'About tab must include Fluctuate Elo legend');
 });
 
 if (process.exitCode) {
