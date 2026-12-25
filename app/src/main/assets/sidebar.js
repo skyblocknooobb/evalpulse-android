@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV374Injected) return;
+  if (window.__epV375Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV374Injected = true;
+  window.__epV375Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -759,7 +759,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v374-style';
+  css.id = 'ep-v375-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1363,7 +1363,7 @@
     }
     .ep-line-ev { color: var(--ep-cyan); font-weight: 700; }
 
-    /* v3.7.4 Analyze QoL Cards */
+    /* v3.7.5 Analyze QoL Cards */
     .ep-pos-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1725,7 +1725,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.7.4</span>
+          <span class="ep-ver">v3.7.5</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -1924,7 +1924,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.7.4</div>
+          <div class="ep-about-sec">EvalPulse v3.7.5</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -1962,7 +1962,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.7.4</span>
+        <span>v3.7.5</span>
       </div>
     </aside>
   `;
@@ -2321,7 +2321,7 @@
 
     const board = ADAPTER.getBoard();
     if (!board) return;
-    if (!primary && !engineTop && !(settings.showThreat && threat)) return;
+    if (!primary && !engineTop && !(settings.showThreat && threat) && !(forcedMateSteps && forcedMateSteps.length > 0)) return;
 
     const pos = window.getComputedStyle(board).position;
     if (pos === 'static') {
@@ -2463,8 +2463,11 @@
     }
 
     const curGrid = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
-    const forcedMateSteps = (top.mate !== null && top.mate > 0 && top.pvLine && top.pvLine.length > 2 && Core.getForcedMatePremoveSteps)
-      ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor)
+    const isPlayerForcedMate = (currentSide === playerColor)
+      ? (top.mate !== null && top.mate > 0 && Array.isArray(top.pvLine) && top.pvLine.length > 2)
+      : (top.mate !== null && top.mate < 0 && Array.isArray(top.pvLine) && top.pvLine.length >= 2);
+    const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
+      ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor, currentSide)
       : [];
 
     if (currentSide === playerColor) {
@@ -2505,7 +2508,7 @@
         : '';
       setPillReadout('');
 
-      drawArrows(null, null, oppThreat, flipped, null);
+      drawArrows(null, null, oppThreat, flipped, forcedMateSteps);
     }
   }
 

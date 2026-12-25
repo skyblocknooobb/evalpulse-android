@@ -1192,11 +1192,32 @@
     return count;
   }
 
-  function getForcedMatePremoveSteps(grid, pvLine, playerColor) {
-    if (!grid || !Array.isArray(pvLine) || pvLine.length < 3) return [];
+  function getForcedMatePremoveSteps(grid, pvLine, playerColor, sideToMove) {
+    if (!grid || !Array.isArray(pvLine) || pvLine.length < 2) return [];
     const oppColor = playerColor === 'w' ? 'b' : 'w';
+    const turn = sideToMove || playerColor;
     let cur = cloneGrid(grid);
     const steps = [];
+
+    // Opponent to move: only emit forced premoves if opponent has strictly 1 legal reply right now
+    if (turn !== playerColor) {
+      if (countLegalMoves(cur, oppColor, 2) !== 1) return [];
+      cur = applyUciToGrid(cur, pvLine[0]);
+      if (!cur) return [];
+      steps.push(pvLine[1]);
+      const rest = pvLine.slice(1);
+      for (let i = 0; i + 2 < rest.length && steps.length < 3; i += 2) {
+        cur = applyUciToGrid(cur, rest[i]);
+        if (!cur) break;
+        if (countLegalMoves(cur, oppColor, 2) !== 1) break;
+        cur = applyUciToGrid(cur, rest[i + 1]);
+        if (!cur) break;
+        steps.push(rest[i + 2]);
+      }
+      return steps;
+    }
+
+    if (pvLine.length < 3) return [];
     for (let i = 0; i + 2 < pvLine.length && steps.length < 3; i += 2) {
       cur = applyUciToGrid(cur, pvLine[i]);
       if (!cur) break;
@@ -1228,7 +1249,7 @@
   }
 
   const api = {
-    VERSION: '3.7.4',
+    VERSION: '3.7.5',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

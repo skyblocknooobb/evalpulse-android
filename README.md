@@ -38,13 +38,13 @@ A streamlined, 100% open-source chess analysis companion for **Android** (`com.s
 
 ### PC / Mac — Chrome, Edge, or Brave (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.4-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
+1. Download and unzip **`EvalPulse-v3.7.5-extension.zip`** from the latest [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest) page.
 2. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 3. Enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
 ### Firefox / Firefox Android (Extension)
 
-1. Download and unzip **`EvalPulse-v3.7.4-extension.zip`**.
+1. Download and unzip **`EvalPulse-v3.7.5-extension.zip`**.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick `manifest.json` inside the unzipped folder.
 

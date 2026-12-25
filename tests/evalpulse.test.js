@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.7.4 Core & Regression Tests');
+console.log('EvalPulse v3.7.5 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.7.4');
+  assert.strictEqual(Core.VERSION, '3.7.5');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.7.4');
+  assert.strictEqual(manifest.version, '3.7.5');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -503,6 +503,26 @@ test('getOpeningBookMoves suggests valid theory continuations for Caro-Kann', ()
   assert.ok(res.nextMoves.includes('d4'), `Expected d4 in Caro-Kann book moves, got: ${res.nextMoves.join(', ')}`);
   const info = Core.detectOpeningInfo(['e4', 'c6']);
   assert.ok(info && info.nextMoves && info.nextMoves.length > 0);
+});
+
+test('getForcedMatePremoveSteps keeps forced premoves on opponent turn when opponent has 1 legal reply', () => {
+  // Position: Black king on h8 trapped in corner, White queen on g6, White king on f6.
+  // Black to move: only legal move is Kg8 (h8->g8), then White mates with Qg7#.
+  const empty = () => Array.from({ length: 8 }, () => Array(8).fill('.'));
+  const g = empty();
+  g[0][7] = 'k'; // h8
+  g[2][6] = 'Q'; // g6
+  g[2][5] = 'K'; // f6
+  assert.strictEqual(Core.countLegalMoves(g, 'b', 2), 1, 'Expected strictly 1 legal reply for Black');
+  const oppSteps = Core.getForcedMatePremoveSteps(g, ['h8g8', 'g6g7'], 'w', 'b');
+  assert.deepStrictEqual(oppSteps, ['g6g7'], 'Expected White forced mate move during Black forced reply');
+
+  // If Black has 2+ legal moves (e.g. open board with king on e8), must return []
+  const g2 = empty();
+  g2[0][4] = 'k'; // e8
+  g2[7][4] = 'K'; // e1
+  assert.ok(Core.countLegalMoves(g2, 'b', 2) >= 2);
+  assert.deepStrictEqual(Core.getForcedMatePremoveSteps(g2, ['e8d8', 'e1e2'], 'w', 'b'), []);
 });
 
 if (process.exitCode) {
