@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV391Injected) return;
+  if (window.__epV392Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV391Injected = true;
+  window.__epV392Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -106,6 +106,9 @@
       localStorage.setItem(STORE, JSON.stringify({
         elo: settings.elo,
         isMaxElo: settings.isMaxElo,
+        eloFluctuate: settings.eloFluctuate,
+        eloMin: settings.eloMin,
+        eloMax: settings.eloMax,
         depth: settings.depth,
         threads: settings.threads,
         hash: settings.hash,
@@ -116,6 +119,9 @@
         showThreat: settings.showThreat,
         showEngineLine: settings.showEngineLine,
         showPillReadout: settings.showPillReadout,
+        altArrowSource: settings.altArrowSource,
+        showMaxBestArrow: settings.showMaxBestArrow,
+        arrowColors: getArrowColors(),
         glassMode: settings.glassMode,
         pillTopPct: settings.pillTopPct,
         sitePrefs: Object.assign({}, settings.sitePrefs || {}, {
@@ -1948,7 +1954,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.1</span>
+          <span class="ep-ver">v3.9.2</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2202,7 +2208,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.1</div>
+          <div class="ep-about-sec">EvalPulse v3.9.2</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2214,6 +2220,7 @@
             <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
             <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
             <li><b>MultiPV (1–4):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, or <b>3</b> for style variety and alternative lines.</li>
+            <li><b>Depth 18+ &amp; 3200 Alt:</b> At <b>Depth 18+</b>, iterative deepening takes exponentially longer on mobile CPUs, so closely ranked moves can oscillate/flicker as each new ply finishes. Enabling <b>3200 Alt</b> also triggers a second sequential search pass (capped at Depth 16) after your active-Elo search completes. Recommended mobile setup: <b>Depth 12–16</b>, <b>Threads = 2</b>, <b>Hash = 64–128 MB</b>.</li>
           </ul>
 
           <div class="ep-about-sec">Fluctuate Elo Legend</div>
@@ -2248,7 +2255,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.1</span>
+        <span>v3.9.2</span>
       </div>
     </aside>
   `;
@@ -2733,7 +2740,7 @@
     if (settings.showEngineLine && resolvedAlt && resolvedAlt !== primary) {
       addArrow(resolvedAlt, col.alt, 'ep-arr-m', 12, false, 0.95, true);
     }
-    if (settings.showThreat && threat) {
+    if (settings.showThreat && threat && threat !== primary && threat !== resolvedAlt) {
       addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true);
     }
     if (primary) {
@@ -2986,11 +2993,16 @@
       if (clkSide && clkSide !== currentSide) {
         currentSide = clkSide;
         updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
+        clearArrows();
         pvCandidates = {};
+        lastCandidates = [];
+        lastMaxBestMove = null;
+        lastThreatMove = null;
         lastDepth = 0;
+        lastLiveRenderTs = 0;
         lastFen = Core.buildFen(ng, currentSide, fenState);
-    updatePositionInfo(ng, lastFen);
-    nativeAnalyze(lastFen);
+        updatePositionInfo(ng, lastFen);
+        nativeAnalyze(lastFen);
       }
       return;
     }
@@ -3229,11 +3241,19 @@
     manualFlipGameKey = window.location.pathname;
     playerColor = manualFlipOverride ? 'b' : 'w';
     lastArrowRenderKey = '';
+    clearArrows();
+    pvCandidates = {};
+    lastCandidates = [];
+    lastMaxBestMove = null;
+    lastThreatMove = null;
+    lastDepth = 0;
+    lastLiveRenderTs = 0;
     updateTurnBadge(currentSide === playerColor ? 'you' : 'opp');
-    if (lastCandidates.length > 0) {
-      renderAnalysis(lastCandidates, !searching);
+    if (running) {
+      syncBoardState(true);
+    } else if (prevGrid) {
+      updatePositionInfo(prevGrid, lastFen);
     }
-    if (prevGrid) updatePositionInfo(prevGrid, lastFen);
     showToast(`Arrows oriented for ${playerColor === 'w' ? 'White' : 'Black'}`);
   }
   $('ep-orient-btn').onclick = flipBoardOrientation;

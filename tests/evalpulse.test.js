@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.1 Core & Regression Tests');
+console.log('EvalPulse v3.9.2 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.1');
+  assert.strictEqual(Core.VERSION, '3.9.2');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.1');
+  assert.strictEqual(manifest.version, '3.9.2');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.1') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.2') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -663,6 +663,36 @@ test('v3.9.1 opening book has 450+ unique, 100% legal ECO lines', () => {
     assert.strictEqual(res.plyCount, moves.length, `Illegal move in book line: ${match[1]}`);
   }
   assert.ok(count >= 450, `Expected 450+ ECO lines, got ${count}`);
+});
+
+test('v3.9.2 settings persistence, arrow dedup, flip/turn reset, and Depth 18+/3200 Alt docs', () => {
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  const saveBlock = sb.slice(sb.indexOf('function saveSettings()'), sb.indexOf('function hasNativeBridge()'));
+  for (const key of ['eloFluctuate', 'eloMin', 'eloMax', 'altArrowSource', 'showMaxBestArrow', 'arrowColors']) {
+    assert.ok(saveBlock.includes(key + ':'), `saveSettings() must persist ${key}`);
+  }
+
+  assert.ok(
+    sb.includes('if (settings.showThreat && threat && threat !== primary && threat !== resolvedAlt)'),
+    'drawArrows() must deduplicate threat against primary and resolvedAlt'
+  );
+
+  const flipBlock = sb.slice(sb.indexOf('function flipBoardOrientation()'), sb.indexOf("$('ep-orient-btn').onclick"));
+  assert.ok(flipBlock.includes('clearArrows()'), 'flipBoardOrientation() must clear stale arrows');
+  assert.ok(flipBlock.includes('lastCandidates = []'), 'flipBoardOrientation() must clear lastCandidates');
+  assert.ok(flipBlock.includes('lastMaxBestMove = null'), 'flipBoardOrientation() must clear lastMaxBestMove');
+  assert.ok(flipBlock.includes('syncBoardState(true)'), 'flipBoardOrientation() must re-sync board when running');
+  assert.ok(!flipBlock.includes('renderAnalysis(lastCandidates'), 'flipBoardOrientation() must not re-render stale candidates');
+
+  const clkBlock = sb.slice(sb.indexOf('if (clkSide && clkSide !== currentSide)'), sb.indexOf("if (SITE === 'taketaketake.com' && lastSanState)"));
+  assert.ok(clkBlock.includes('clearArrows()'), 'Clock turn change must clear stale arrows');
+  assert.ok(clkBlock.includes('lastCandidates = []'), 'Clock turn change must clear lastCandidates');
+  assert.ok(clkBlock.includes('lastMaxBestMove = null'), 'Clock turn change must clear lastMaxBestMove');
+
+  assert.ok(sb.includes('Depth 18+') && sb.includes('second sequential search pass') && sb.includes('Depth 12–16') && sb.includes('64–128 MB'), 'About legend must explain Depth 18+ oscillation and 3200 Alt second pass');
+
+  const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.ok(rm.includes('## FAQ') && rm.includes('Depth 18+') && rm.includes('second sequential search pass') && rm.includes('Depth 12–16') && rm.includes('64–128 MB'), 'README.md must include FAQ for Depth 18+ and 3200 Alt');
 });
 
 if (process.exitCode) {
