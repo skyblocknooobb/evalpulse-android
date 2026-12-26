@@ -74,7 +74,7 @@
     depth: { min: 1, max: 30, def: 14 },
     threads: { min: 1, max: 8, def: 2 },
     hash: { min: 16, max: 512, def: 64 },
-    multiPv: { min: 1, max: 4, def: 3 }
+    multiPv: { min: 1, max: 6, def: 3 }
   };
 
   function clampInt(raw, min, max, fallback) {
@@ -148,6 +148,7 @@
       activeTab,
       showThreat: src.showThreat !== undefined ? Boolean(src.showThreat) : true,
       showEngineLine: src.showEngineLine !== undefined ? Boolean(src.showEngineLine) : true,
+      showPremoveArrow: src.showPremoveArrow !== undefined ? Boolean(src.showPremoveArrow) : false,
       showPillReadout: src.showPillReadout !== undefined ? Boolean(src.showPillReadout) : true,
       pillTopPct: clampInt(src.pillTopPct, 12, 86, 50),
       autoStart: Boolean(src.autoStart),
@@ -453,6 +454,8 @@
       return null;
     })();
 
+    const matInfo = (grid && computeMaterialBalance) ? computeMaterialBalance(grid) : { diff: 0 };
+    const matAhead = side === 'w' ? matInfo.diff : -matInfo.diff;
     let best = { cand: top, score: top.cp, note: `${p.name}: Top line` };
 
     for (let i = 0; i < list.length; i++) {
@@ -460,6 +463,9 @@
       const parsed = parseUciMove(c.move);
       if (!parsed) continue;
       const drop = top.cp - c.cp;
+      // Never sacrifice a forced mate or walk into forced mate
+      if (top.mate !== null && top.mate > 0 && (c.mate === null || c.mate <= 0)) continue;
+      if (c.mate !== null && c.mate < 0 && (top.mate === null || top.mate >= 0)) continue;
       const fr = 7 - parsed.fromRank;
       const tr = 7 - parsed.toRank;
       const ff = parsed.fromFile;
@@ -483,6 +489,11 @@
       const developsMinor = (pc === 'n' || pc === 'b') && fr === homeRank && tr !== homeRank;
       const distToKing = enemyKingPos ? (Math.abs(tr - enemyKingPos.r) + Math.abs(tf - enemyKingPos.f)) : 8;
       const nearEnemyKing = distToKing <= 3;
+      const oppCol = side === 'w' ? 'b' : 'w';
+      const movedVal = pc ? (pieceVals[pc] || 1) : 0;
+      const simAfter = grid ? applyUciToGrid(grid, c.move) : null;
+      const landsAttacked = Boolean(simAfter && isSquareAttacked(simAfter, tr, tf, oppCol));
+      const isSacrifice = Boolean(landsAttacked && movedVal >= 3 && movedVal > capVal);
 
       let mult = 1.0;
       let bonus = 0;
@@ -491,13 +502,14 @@
       if (p.id === 'tal') {
         mult = 1.65;
         if (drop > baseMaxGap * mult) continue;
-        if (isCap) bonus += 48 + capVal * 10;
-        if (nearEnemyKing) bonus += 72;
-        if (isDeep && isFwd) bonus += 44;
+        if (isSacrifice) bonus += 85;
+        if (isCap) bonus += 42 + capVal * 8;
+        if (nearEnemyKing) bonus += 74;
+        if (isDeep && isFwd) bonus += 42;
         if (isPromo) bonus += 85;
-        if (isCheck) bonus += 40;
-        if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 20;
-        note = nearEnemyKing ? 'Tal: Attacking king zone' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative');
+        if (isCheck) bonus += 48;
+        if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 18;
+        note = isSacrifice ? 'Tal: Sharp sacrifice' : (nearEnemyKing ? 'Tal: Attacking king zone' : (isCheck ? 'Tal: Forcing check' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative')));
       } else if (p.id === 'kasparov') {
         mult = 1.35;
         if (drop > baseMaxGap * mult) continue;
@@ -511,12 +523,13 @@
       } else if (p.id === 'magnus') {
         mult = 0.95;
         if (drop > baseMaxGap * mult) continue;
-        if (isCoreCenter) bonus += 38;
+        if (isCoreCenter) bonus += 42;
         else if (isCenter) bonus += 26;
-        if (!isCap && !isDeep) bonus += 38;
-        if (pc === 'k' || pc === 'r' || isCastle) bonus += 42;
+        if (isCap && matAhead >= 1 && capVal >= 3) bonus += 56;
+        else if (!isCap && !isDeep) bonus += 40;
+        if (pc === 'k' || pc === 'r' || isCastle) bonus += 46;
         if (developsMinor) bonus += 20;
-        note = isCastle ? 'Magnus: King safety first' : 'Magnus: Endgame squeeze';
+        note = (isCap && matAhead >= 1 && capVal >= 3) ? 'Magnus: Simplifying trade' : (isCastle ? 'Magnus: King safety first' : 'Magnus: Endgame squeeze');
       } else if (p.id === 'fischer') {
         mult = 0.90;
         if (drop > baseMaxGap * mult) continue;
@@ -539,12 +552,13 @@
       } else if (p.id === 'trickster') {
         mult = 1.55;
         if (drop > baseMaxGap * mult) continue;
+        if (isSacrifice) bonus += 54;
         if (pc === 'n') bonus += 68;
         if (pc === 'q' || isPromo) bonus += 38;
         if (nearEnemyKing) bonus += 36;
-        if (isCheck) bonus += 22;
+        if (isCheck) bonus += 28;
         if (isCap) bonus += 18 + capVal * 4;
-        note = pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications';
+        note = isSacrifice ? 'Trickster: Tactical bait' : (pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications');
       } else if (p.id === 'bullet') {
         mult = 1.40;
         if (drop > baseMaxGap * mult) continue;
@@ -566,7 +580,8 @@
 
       const scored = c.cp + bonus - (i === 0 ? 0 : 4);
       if (scored > best.score) {
-        best = { cand: c, score: scored, note };
+        const deltaNote = (i > 0 && drop > 0) ? `${note} (-${drop} cp)` : note;
+        best = { cand: c, score: scored, note: deltaNote };
       }
     }
 
@@ -1646,7 +1661,8 @@
     alt: '#F5A623',
     maxBest: '#0A84FF',
     threat: '#FF453A',
-    mate: '#FFD60A'
+    mate: '#FFD60A',
+    premove: '#64D2FF'
   };
 
   function sanitizeArrowColors(raw) {
@@ -1655,7 +1671,8 @@
       alt: DEFAULT_ARROW_COLORS.alt,
       maxBest: DEFAULT_ARROW_COLORS.maxBest,
       threat: DEFAULT_ARROW_COLORS.threat,
-      mate: DEFAULT_ARROW_COLORS.mate
+      mate: DEFAULT_ARROW_COLORS.mate,
+      premove: DEFAULT_ARROW_COLORS.premove
     };
     if (!raw || typeof raw !== 'object') return out;
     const hexRe = /^#[0-9a-fA-F]{6}$/;
@@ -1726,85 +1743,35 @@
       ng[fr][tf] = null;
     }
     ng[fr][ff] = null;
-    if (p.isPromotion && p.promoPiece) {
-      ng[tr][tf] = pc === pc.toUpperCase() ? p.promoPiece.toUpperCase() : p.promoPiece.toLowerCase();
+    if (p.isPromotion && p.promo) {
+      ng[tr][tf] = pc === pc.toUpperCase() ? p.promo.toUpperCase() : p.promo.toLowerCase();
     } else {
       ng[tr][tf] = pc;
     }
     return ng;
   }
 
-  function isSquareAttacked(grid, tr, tf, byColor) {
-    const isUp = byColor === 'w';
-    const pawnChar = isUp ? 'P' : 'p';
-    const pawnDir = isUp ? 1 : -1;
-    if (tr + pawnDir >= 0 && tr + pawnDir < 8) {
-      if (tf - 1 >= 0 && grid[tr + pawnDir][tf - 1] === pawnChar) return true;
-      if (tf + 1 < 8 && grid[tr + pawnDir][tf + 1] === pawnChar) return true;
-    }
-    const nChar = isUp ? 'N' : 'n';
-    const nOff = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
-    for (let i = 0; i < nOff.length; i++) {
-      const r = tr + nOff[i][0], f = tf + nOff[i][1];
-      if (r >= 0 && r < 8 && f >= 0 && f < 8 && grid[r][f] === nChar) return true;
-    }
-    const kChar = isUp ? 'K' : 'k';
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let df = -1; df <= 1; df++) {
-        if (!dr && !df) continue;
-        const r = tr + dr, f = tf + df;
-        if (r >= 0 && r < 8 && f >= 0 && f < 8 && grid[r][f] === kChar) return true;
-      }
-    }
-    const dirs = [
-      [[-1,0],[1,0],[0,-1],[0,1], isUp ? 'R' : 'r', isUp ? 'Q' : 'q'],
-      [[-1,-1],[-1,1],[1,-1],[1,1], isUp ? 'B' : 'b', isUp ? 'Q' : 'q']
-    ];
-    for (let g = 0; g < dirs.length; g++) {
-      const entry = dirs[g];
-      const p1 = entry[4], p2 = entry[5];
-      for (let d = 0; d < 4; d++) {
-        const dr = entry[d][0], df = entry[d][1];
-        let r = tr + dr, f = tf + df;
-        while (r >= 0 && r < 8 && f >= 0 && f < 8) {
-          const sq = grid[r][f];
-          if (sq) {
-            if (sq === p1 || sq === p2) return true;
-            break;
-          }
-          r += dr;
-          f += df;
-        }
-      }
-    }
-    return false;
-  }
-
-  function isKingInCheck(grid, color) {
-    const kChar = color === 'w' ? 'K' : 'k';
-    const opp = color === 'w' ? 'b' : 'w';
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
-        if (grid[r][f] === kChar) return isSquareAttacked(grid, r, f, opp);
-      }
-    }
-    return false;
-  }
-
   /**
    * Returns true ONLY if sideToMove has strictly 1 legal move on grid
    * (no alternate king escape, block, or capture).
    */
-  function countLegalMoves(grid, sideToMove, cap = 2) {
+  function countLegalMoves(grid, sideToMove, cap = 2, opts) {
     if (!grid) return 0;
     const isW = sideToMove === 'w';
+    const epSq = (opts && typeof opts.epSquare === 'string' && /^[a-h][36]$/i.test(opts.epSquare))
+      ? opts.epSquare.toLowerCase()
+      : null;
+    const epFile = epSq ? FILES[epSq[0]] : -1;
+    const epRankIdx = epSq ? (8 - parseInt(epSq[1], 10)) : -1;
+    const castling = (opts && opts.castling) ? opts.castling : null;
     let count = 0;
-    const tryMove = (fr, ff, tr, tf) => {
+    const tryMove = (fr, ff, tr, tf, isEp) => {
       const target = grid[tr][tf];
       if (target && ((target === target.toUpperCase()) === isW)) return false;
       const ng = cloneGrid(grid);
       ng[tr][tf] = ng[fr][ff];
       ng[fr][ff] = null;
+      if (isEp) ng[fr][tf] = null;
       if (!isKingInCheck(ng, sideToMove)) {
         count++;
         return count >= cap;
@@ -1830,8 +1797,12 @@
             }
             for (const df of [-1, 1]) {
               const nf = f + df;
-              if (nf >= 0 && nf < 8 && grid[nr][nf] && ((grid[nr][nf] === grid[nr][nf].toUpperCase()) !== isW)) {
-                if (tryMove(r, f, nr, nf)) return count;
+              if (nf >= 0 && nf < 8) {
+                if (grid[nr][nf] && ((grid[nr][nf] === grid[nr][nf].toUpperCase()) !== isW)) {
+                  if (tryMove(r, f, nr, nf)) return count;
+                } else if (epSq && nr === epRankIdx && nf === epFile && !grid[nr][nf]) {
+                  if (tryMove(r, f, nr, nf, true)) return count;
+                }
               }
             }
           }
@@ -1846,6 +1817,17 @@
               if (!dr && !df) continue;
               const nr = r + dr, nf = f + df;
               if (nr >= 0 && nr < 8 && nf >= 0 && nf < 8 && tryMove(r, f, nr, nf)) return count;
+            }
+          }
+          if (castling && f === 4 && r === (isW ? 7 : 0) && !isKingInCheck(grid, sideToMove)) {
+            const opp = isW ? 'b' : 'w';
+            const canK = isW ? castling.K : castling.k;
+            const canQ = isW ? castling.Q : castling.q;
+            if (canK && !grid[r][5] && !grid[r][6] && !isSquareAttacked(grid, r, 5, opp) && !isSquareAttacked(grid, r, 6, opp)) {
+              if (tryMove(r, 4, r, 6)) return count;
+            }
+            if (canQ && !grid[r][3] && !grid[r][2] && !grid[r][1] && !isSquareAttacked(grid, r, 3, opp) && !isSquareAttacked(grid, r, 2, opp)) {
+              if (tryMove(r, 4, r, 2)) return count;
             }
           }
         } else {
@@ -1874,25 +1856,57 @@
     return count;
   }
 
-  function getForcedMatePremoveSteps(grid, pvLine, playerColor, sideToMove) {
+  function nextEpSquareAfterUci(prevGrid, uci) {
+    const p = parseUciMove(uci);
+    if (!p || !prevGrid) return null;
+    const fr = 7 - p.fromRank;
+    const ff = p.fromFile;
+    const pc = prevGrid[fr] && prevGrid[fr][ff];
+    if (pc && pc.toLowerCase() === 'p' && Math.abs(p.toRank - p.fromRank) === 2) {
+      const midRank = ((p.fromRank + p.toRank) / 2) + 1;
+      return `${FILE_CHARS[ff]}${midRank}`;
+    }
+    return null;
+  }
+
+  function getForcedMatePremoveSteps(grid, pvLine, playerColor, sideToMove, opts) {
     if (!grid || !Array.isArray(pvLine) || pvLine.length < 2) return [];
     const oppColor = playerColor === 'w' ? 'b' : 'w';
     const turn = sideToMove || playerColor;
     let cur = cloneGrid(grid);
+    let epSquare = (opts && opts.epSquare) ? opts.epSquare : null;
+    let castling = (opts && opts.castling) ? { ...opts.castling } : null;
     const steps = [];
+
+    const stepApply = (g, uci) => {
+      epSquare = nextEpSquareAfterUci(g, uci);
+      if (castling) {
+        const p = parseUciMove(uci);
+        if (p) {
+          const pc = g[7 - p.fromRank] && g[7 - p.fromRank][p.fromFile];
+          if (pc === 'K') { castling.K = false; castling.Q = false; }
+          else if (pc === 'k') { castling.k = false; castling.q = false; }
+          if (p.from === 'h1' || p.to === 'h1') castling.K = false;
+          if (p.from === 'a1' || p.to === 'a1') castling.Q = false;
+          if (p.from === 'h8' || p.to === 'h8') castling.k = false;
+          if (p.from === 'a8' || p.to === 'a8') castling.q = false;
+        }
+      }
+      return applyUciToGrid(g, uci);
+    };
 
     // Opponent to move: only emit forced premoves if opponent has strictly 1 legal reply right now
     if (turn !== playerColor) {
-      if (countLegalMoves(cur, oppColor, 2) !== 1) return [];
-      cur = applyUciToGrid(cur, pvLine[0]);
+      if (countLegalMoves(cur, oppColor, 2, { epSquare, castling }) !== 1) return [];
+      cur = stepApply(cur, pvLine[0]);
       if (!cur) return [];
       steps.push(pvLine[1]);
       const rest = pvLine.slice(1);
-      for (let i = 0; i + 2 < rest.length && steps.length < 3; i += 2) {
-        cur = applyUciToGrid(cur, rest[i]);
+      for (let i = 0; i + 2 < rest.length && steps.length < 4; i += 2) {
+        cur = stepApply(cur, rest[i]);
         if (!cur) break;
-        if (countLegalMoves(cur, oppColor, 2) !== 1) break;
-        cur = applyUciToGrid(cur, rest[i + 1]);
+        if (countLegalMoves(cur, oppColor, 2, { epSquare, castling }) !== 1) break;
+        cur = stepApply(cur, rest[i + 1]);
         if (!cur) break;
         steps.push(rest[i + 2]);
       }
@@ -1900,16 +1914,39 @@
     }
 
     if (pvLine.length < 3) return [];
-    for (let i = 0; i + 2 < pvLine.length && steps.length < 3; i += 2) {
-      cur = applyUciToGrid(cur, pvLine[i]);
+    for (let i = 0; i + 2 < pvLine.length && steps.length < 4; i += 2) {
+      cur = stepApply(cur, pvLine[i]);
       if (!cur) break;
       // Only treat the follow-up as a forced premove if opponent has STRICTLY 1 legal move
-      if (countLegalMoves(cur, oppColor, 2) !== 1) break;
-      cur = applyUciToGrid(cur, pvLine[i + 1]);
+      if (countLegalMoves(cur, oppColor, 2, { epSquare, castling }) !== 1) break;
+      cur = stepApply(cur, pvLine[i + 1]);
       if (!cur) break;
       steps.push(pvLine[i + 2]);
     }
     return steps;
+  }
+
+  /**
+   * Non-forced conditional premove suggestion based on Stockfish's expected PV line.
+   * On player turn: simulates pvLine[0] -> pvLine[1] and returns pvLine[2] if owned by playerColor.
+   * On opponent turn: simulates pvLine[0] (expected threat) and returns pvLine[1] if owned by playerColor.
+   */
+  function getSuggestedPremoveMove(grid, pvLine, playerColor, sideToMove) {
+    if (!grid || !Array.isArray(pvLine) || pvLine.length < 2) return null;
+    const turn = sideToMove || playerColor;
+    if (turn === playerColor) {
+      if (pvLine.length < 3) return null;
+      const g1 = applyUciToGrid(grid, pvLine[0]);
+      if (!g1) return null;
+      const g2 = applyUciToGrid(g1, pvLine[1]);
+      if (!g2) return null;
+      const mv = String(pvLine[2] || '').toLowerCase();
+      return isMoveOwnedBySide(g2, mv, playerColor) ? mv : null;
+    }
+    const g1 = applyUciToGrid(grid, pvLine[0]);
+    if (!g1) return null;
+    const mv = String(pvLine[1] || '').toLowerCase();
+    return isMoveOwnedBySide(g1, mv, playerColor) ? mv : null;
   }
 
   /**
@@ -1929,11 +1966,11 @@
 
   function getPersonalityMaxGapCp(elo) {
     const e = Math.max(600, Math.min(3200, Number(elo) || 1600));
-    if (e >= 2600) return 35;
-    if (e >= 2200) return 55;
-    if (e >= 1800) return 80;
-    if (e >= 1400) return 115;
-    return 160;
+    if (e >= 2600) return 45;
+    if (e >= 2200) return 70;
+    if (e >= 1800) return 105;
+    if (e >= 1400) return 145;
+    return 195;
   }
 
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
@@ -1946,7 +1983,7 @@
   }
 
   const api = {
-    VERSION: '3.9.3',
+    VERSION: '3.9.4',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
@@ -1983,6 +2020,7 @@
     applyUciToGrid,
     countLegalMoves,
     getForcedMatePremoveSteps,
+    getSuggestedPremoveMove,
     rollEloInRange,
     getPersonalityMaxGapCp
   };

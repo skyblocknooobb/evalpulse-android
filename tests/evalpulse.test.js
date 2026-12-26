@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.3 Core & Regression Tests');
+console.log('EvalPulse v3.9.4 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.3');
+  assert.strictEqual(Core.VERSION, '3.9.4');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.3');
+  assert.strictEqual(manifest.version, '3.9.4');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.3') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.4') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -599,8 +599,8 @@ test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged
 
 test('v3.8.0 personality trait scoring and TakeTakeTake mid-game orientation lock', () => {
   assert.ok(Core.getPersonalityMaxGapCp(1800) > Core.getPersonalityMaxGapCp(2600));
-  assert.strictEqual(Core.getPersonalityMaxGapCp(2600), 35);
-  assert.strictEqual(Core.getPersonalityMaxGapCp(1800), 80);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(2600), 45);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1800), 105);
 
   // Build position where Tal prefers queen-side attacking capture near king and Karpov prefers quiet move
   const g = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -737,8 +737,48 @@ test('v3.9.3 opening transpositions, personality affinity, check/EP bonuses, and
   // 6. sidebar.js wires ownership guard & style-aware book call
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
   assert.ok(sb.includes('Core.isMoveOwnedBySide'), 'sidebar.js must guard arrow ownership');
-  assert.ok(sb.includes('settings.style, lastOpeningName'), 'sidebar.js must pass personality style into book picker');
+  assert.ok(!sb.includes('const bookPick ='), 'v3.9.4 removes opening book override so personalities take over from move 1');
   assert.ok(sb.includes('epSquare: fenState.epSquare'), 'sidebar.js must pass epSquare into pickPersonalityMove');
+});
+
+test('v3.9.4 promo mate-in-2 premove fix, premove arrow, MultiPV 6, and personality upgrades', () => {
+  // 1. Exact pawn promotion -> forced knight capture -> rook checkmate (mate in 2)
+  // Position: White P on e7, R on e1, K on h1; Black K on h8, N on c7, pawns on g7 & h7.
+  // 1. e8=Q+ (wait: g7/h7 blocks escape, e8=Q+ checks h8 along 8th rank; ONLY legal move is Nxe8; then 2. Rxe8#!)
+  const g = Array.from({ length: 8 }, () => Array(8).fill(null));
+  g[0][7] = 'k'; // h8
+  g[1][6] = 'p'; // g7
+  g[1][7] = 'p'; // h7
+  g[1][2] = 'n'; // c7 (only piece that can capture e8)
+  g[1][4] = 'P'; // e7 (promotes to Q on e8 giving check!)
+  g[7][4] = 'R'; // e1 (recaptures e8#)
+  g[7][7] = 'K'; // h1
+  const steps = Core.getForcedMatePremoveSteps(g, ['e7e8q', 'c7e8', 'e1e8'], 'w', 'w');
+  assert.deepStrictEqual(steps, ['e1e8'], 'Promotion mate-in-2 must detect forced knight recapture and emit e1e8 premove');
+
+  // 2. Suggested non-forced premove arrow helper
+  const gStart = Core.createStartGrid();
+  assert.strictEqual(Core.getSuggestedPremoveMove(gStart, ['e2e4', 'e7e5', 'g1f3'], 'w', 'w'), 'g1f3');
+  assert.strictEqual(Core.getSuggestedPremoveMove(Core.replaySanMoves(['e4']).grid, ['e7e5', 'g1f3'], 'w', 'b'), 'g1f3');
+
+  // 3. MultiPV max is 6, showPremoveArrow defaults false & persists
+  assert.strictEqual(Core.LIMITS.multiPv.max, 6);
+  assert.strictEqual(Core.validateSettings({}).showPremoveArrow, false);
+  assert.strictEqual(Core.validateSettings({ showPremoveArrow: true }).showPremoveArrow, true);
+  assert.strictEqual(Core.sanitizeArrowColors({ premove: '#123456' }).premove, '#123456');
+
+  // 4. Widened baseMaxGap and no duplicate isSquareAttacked in evalpulse-core.js
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1400), 145);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1000), 195);
+  const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/evalpulse-core.js'), 'utf8');
+  const dupMatches = coreSrc.match(/function isSquareAttacked\(/g) || [];
+  assert.strictEqual(dupMatches.length, 1, 'isSquareAttacked must only be defined once');
+
+  // 5. sidebar.js wires ep-showpremove, persistence, and opponent-turn stepNum = 1
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('id="ep-showpremove"'), 'Missing Premove Arrow toggle');
+  assert.ok(sb.includes('showPremoveArrow: settings.showPremoveArrow'), 'saveSettings() must persist showPremoveArrow');
+  assert.ok(sb.includes('drawArrows(null, null, oppThreat, flipped, forcedMateSteps, null, suggestedPremove, 1)'), 'Opponent turn must use stepNum starting at 1');
 });
 
 if (process.exitCode) {

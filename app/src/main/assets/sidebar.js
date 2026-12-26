@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV393Injected) return;
+  if (window.__epV394Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV393Injected = true;
+  window.__epV394Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -118,6 +118,7 @@
         activeTab: settings.activeTab,
         showThreat: settings.showThreat,
         showEngineLine: settings.showEngineLine,
+        showPremoveArrow: settings.showPremoveArrow,
         showPillReadout: settings.showPillReadout,
         altArrowSource: settings.altArrowSource,
         showMaxBestArrow: settings.showMaxBestArrow,
@@ -158,7 +159,8 @@
       alt: '#F5A623',
       maxBest: '#0A84FF',
       threat: '#FF453A',
-      mate: '#FFD60A'
+      mate: '#FFD60A',
+      premove: '#64D2FF'
     };
   }
 
@@ -1954,7 +1956,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.3</span>
+          <span class="ep-ver">v3.9.4</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2155,6 +2157,10 @@
             <span>Show Engine #1 Alt Arrow</span>
             <input type="checkbox" id="ep-showeng" ${settings.showEngineLine ? 'checked' : ''}>
           </label>
+          <label class="ep-toggle-row">
+            <span>Premove Arrow (Expected Reply)</span>
+            <input type="checkbox" id="ep-showpremove" ${settings.showPremoveArrow ? 'checked' : ''}>
+          </label>
           <div class="ep-field">
             <label class="ep-lbl" for="ep-alt-source">Alt #1 Arrow Source</label>
             <select class="ep-sel" id="ep-alt-source">
@@ -2196,6 +2202,13 @@
                 <input type="color" class="ep-color-well" id="ep-col-mate" value="${getArrowColors().mate}" aria-label="Forced mate arrow color">
               </div>
             </div>
+            <div class="ep-color-row">
+              <span>Expected Premove</span>
+              <div class="ep-color-ctrl">
+                <span class="ep-color-hex" id="ep-hex-premove">${getArrowColors().premove}</span>
+                <input type="color" class="ep-color-well" id="ep-col-premove" value="${getArrowColors().premove}" aria-label="Expected premove arrow color">
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2208,7 +2221,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.3</div>
+          <div class="ep-about-sec">EvalPulse v3.9.4</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2219,7 +2232,7 @@
             <li><b>Depth (1–30):</b> How many plies (half-moves) ahead Stockfish tries to search. Higher depth finds deeper tactics but takes longer. Mobile sweet spot: <b>12–16</b>.</li>
             <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
             <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
-            <li><b>MultiPV (1–4):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, or <b>3</b> for style variety and alternative lines.</li>
+            <li><b>MultiPV (1–6):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, <b>3</b> for balanced variety, or <b>5–6</b> for stronger personality choice (slower on mobile).</li>
             <li><b>Depth 18+ &amp; 3200 Alt:</b> At <b>Depth 18+</b>, iterative deepening takes exponentially longer on mobile CPUs, so closely ranked moves can oscillate/flicker as each new ply finishes. Enabling <b>3200 Alt</b> also triggers a second sequential search pass (capped at Depth 16) after your active-Elo search completes. Recommended mobile setup: <b>Depth 12–16</b>, <b>Threads = 2</b>, <b>Hash = 64–128 MB</b>.</li>
           </ul>
 
@@ -2237,6 +2250,7 @@
             <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 line (Active Elo or 3200 Max) — hidden when identical to Primary</li>
             <li><span class="ep-swatch" id="ep-sw-threat" style="background:${getArrowColors().threat};"></span><b>Threat (dashed):</b> Opponent threat / reply</li>
             <li><span class="ep-swatch" id="ep-sw-mate" style="background:${getArrowColors().mate};"></span><b>Forced Mate (numbered dashed):</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
+            <li><span class="ep-swatch" id="ep-sw-premove" style="background:${getArrowColors().premove};"></span><b>Premove Arrow (dashed P):</b> Optional expected reply to the opponent's predicted move (not guaranteed — toggleable in Engine tab)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
           </ul>
 
@@ -2255,7 +2269,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.3</span>
+        <span>v3.9.4</span>
       </div>
     </aside>
   `;
@@ -2616,22 +2630,33 @@
     predictedReply = null;
   }
 
-  function drawArrows(primary, engineTop, threat, flipped, forcedMateSteps, maxBest) {
+  function drawArrows(primary, engineTop, threat, flipped, forcedMateSteps, maxBest, premoveMove, forcedMateStartNum) {
     const col = getArrowColors();
-    const colorKey = `${col.primary},${col.alt},${col.maxBest},${col.threat},${col.mate}`;
+    const colorKey = `${col.primary},${col.alt},${col.maxBest},${col.threat},${col.mate},${col.premove}`;
     const mateKey = (forcedMateSteps && forcedMateSteps.length > 0) ? forcedMateSteps.join(',') : '';
+    const mateStart = Number.isFinite(forcedMateStartNum) ? forcedMateStartNum : 2;
+    const pmMove = (settings.showPremoveArrow && premoveMove) ? premoveMove : '';
     const maxArrowMove = (settings.showMaxBestArrow && maxBest) ? maxBest : '';
-    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${maxArrowMove}|${flipped ? 1 : 0}|${mateKey}|${colorKey}`;
+    const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${maxArrowMove}|${flipped ? 1 : 0}|${mateKey}|${mateStart}|${pmMove}|${colorKey}`;
     const existing = document.getElementById('ep-arrow-svg');
     if (existing && renderKey === lastArrowRenderKey) return;
 
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
-    activeArrows = { primary, engineTop, threat, flipped, forcedMateSteps: forcedMateSteps || null, maxBest: maxBest || null };
+    activeArrows = {
+      primary,
+      engineTop,
+      threat,
+      flipped,
+      forcedMateSteps: forcedMateSteps || null,
+      maxBest: maxBest || null,
+      premoveMove: premoveMove || null,
+      forcedMateStartNum: mateStart
+    };
     lastArrowRenderKey = renderKey;
 
     const board = ADAPTER.getBoard();
     if (!board) return;
-    if (!primary && !engineTop && !maxArrowMove && !(settings.showThreat && threat) && !(forcedMateSteps && forcedMateSteps.length > 0)) return;
+    if (!primary && !engineTop && !maxArrowMove && !pmMove && !(settings.showThreat && threat) && !(forcedMateSteps && forcedMateSteps.length > 0)) return;
 
     const pos = window.getComputedStyle(board).position;
     if (pos === 'static') {
@@ -2649,6 +2674,7 @@
       <marker id="ep-arr-b" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.maxBest}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
       <marker id="ep-arr-r" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.threat}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
       <marker id="ep-arr-p" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.mate}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
+      <marker id="ep-arr-pm" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto"><polygon points="0 0,4 2,0 4" fill="${col.premove}" stroke="rgba(14,14,16,0.78)" stroke-width="0.45" stroke-linejoin="round"/></marker>
     </defs>`;
 
     function addArrow(uci, color, markerId, width, dashed, opacity, casing) {
@@ -2711,7 +2737,7 @@
     // Strictly forced-only mate premove follow-up arrows (opponent has 1 legal reply)
     if (forcedMateSteps && forcedMateSteps.length > 0) {
       for (let i = 0; i < forcedMateSteps.length; i++) {
-        const stepNum = i + 2;
+        const stepNum = i + mateStart;
         const mc = addArrow(forcedMateSteps[i], col.mate, 'ep-arr-p', 8, true, 0.80, true);
         if (mc) {
           const cg = document.createElementNS(svgNS, 'g');
@@ -2751,6 +2777,32 @@
     if (settings.showThreat && threat && threat !== safePrimary && threat !== resolvedAlt && threatOk(threat)) {
       addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true);
     }
+    const mateSet = new Set(forcedMateSteps || []);
+    if (pmMove && pmMove !== safePrimary && pmMove !== resolvedAlt && pmMove !== threat && !mateSet.has(pmMove)) {
+      const pc = addArrow(pmMove, col.premove, 'ep-arr-pm', 8, true, 0.86, true);
+      if (pc) {
+        const pg = document.createElementNS(svgNS, 'g');
+        const circ = document.createElementNS(svgNS, 'circle');
+        circ.setAttribute('cx', pc.x1.toFixed(1));
+        circ.setAttribute('cy', pc.y1.toFixed(1));
+        circ.setAttribute('r', '14');
+        circ.setAttribute('fill', '#141416');
+        circ.setAttribute('stroke', col.premove);
+        circ.setAttribute('stroke-width', '2.5');
+        const lbl = document.createElementNS(svgNS, 'text');
+        lbl.setAttribute('x', pc.x1.toFixed(1));
+        lbl.setAttribute('y', (pc.y1 + 5).toFixed(1));
+        lbl.setAttribute('text-anchor', 'middle');
+        lbl.setAttribute('fill', col.premove);
+        lbl.setAttribute('font-family', 'ui-monospace, monospace');
+        lbl.setAttribute('font-size', '14');
+        lbl.setAttribute('font-weight', '800');
+        lbl.textContent = 'P';
+        pg.appendChild(circ);
+        pg.appendChild(lbl);
+        svg.appendChild(pg);
+      }
+    }
     if (safePrimary) {
       addArrow(safePrimary, col.primary, 'ep-arr-c', 15, false, 0.96, true);
     }
@@ -2781,58 +2833,68 @@
     }
 
     const curGrid = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
-    const isPlayerForcedMate = (currentSide === playerColor)
-      ? (top.mate !== null && top.mate > 0 && Array.isArray(top.pvLine) && top.pvLine.length > 2)
-      : (top.mate !== null && top.mate < 0 && Array.isArray(top.pvLine) && top.pvLine.length >= 2);
-    const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
-      ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor, currentSide)
-      : [];
+    const mateOpts = { epSquare: fenState.epSquare, castling: fenState.castling };
 
     if (currentSide === playerColor) {
       updateTurnBadge('you');
-      const g = prevGrid || (ADAPTER.getBoard() ? ADAPTER.getGrid(ADAPTER.getBoard()) : null);
-      const bookPick = (lastOpeningNextMoves.length > 0 && Core.pickBookVerifiedCandidate)
-        ? Core.pickBookVerifiedCandidate(list, g, lastOpeningNextMoves, 28, settings.style, lastOpeningName)
-        : null;
-      const picked = bookPick
-        ? { cand: bookPick.cand, note: `Book · ${lastOpeningName || 'Theory'} (${bookPick.bookSan})` }
-        : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
+      const g = curGrid;
+      // Personality always picks from move 1 (opening detection stays informational in Position Info)
+      const picked = Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
       if (!picked) return;
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);
 
+      const chosenPv = (Array.isArray(chosen.pvLine) && chosen.pvLine.length > 0) ? chosen.pvLine : top.pvLine;
+      const chosenMate = (chosen.mate !== undefined && chosen.mate !== null) ? chosen.mate : top.mate;
+      const isPlayerForcedMate = chosenMate !== null && chosenMate > 0 && Array.isArray(chosenPv) && chosenPv.length > 2;
+      const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
+        ? Core.getForcedMatePremoveSteps(g, chosenPv, playerColor, currentSide, mateOpts)
+        : [];
+      const suggestedPremove = (settings.showPremoveArrow && forcedMateSteps.length === 0 && Core.getSuggestedPremoveMove)
+        ? Core.getSuggestedPremoveMove(g, chosenPv, playerColor, currentSide)
+        : null;
+
       const compactMv = Core.formatMoveDisplay(chosen.move, false);
       $('ep-mv').textContent = compactMv;
       updatePromoPill(chosen.move);
+      const mateTag = forcedMateSteps.length > 0 ? ` · Forced M${chosenMate}` : '';
       $('ep-rs').textContent = isFinal
-        ? `${picked.note} · ${parsed ? parsed.uci : chosen.move}`
-        : `Refining · ${parsed ? parsed.uci : chosen.move}`;
+        ? `${picked.note}${mateTag} · ${parsed ? parsed.uci : chosen.move}`
+        : `Refining${mateTag} · ${parsed ? parsed.uci : chosen.move}`;
       setPillReadout('');
 
       const threatMove = chosen.reply || predictedReply || null;
       lastThreatMove = threatMove;
       $('ep-th').textContent = (settings.showThreat && threatMove)
         ? `Threat: ${Core.formatMoveDisplay(threatMove, false)}`
-        : '';
+        : (suggestedPremove ? `Premove: ${Core.formatMoveDisplay(suggestedPremove, false)}` : '');
 
       const maxBestForDraw = settings.isMaxElo ? top.move : lastMaxBestMove;
-      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps, maxBestForDraw);
+      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps, maxBestForDraw, suggestedPremove, 2);
     } else {
       updateTurnBadge('opp');
       const oppThreat = top.move || predictedReply || lastThreatMove || null;
       lastThreatMove = oppThreat;
+      const isPlayerForcedMate = top.mate !== null && top.mate < 0 && Array.isArray(top.pvLine) && top.pvLine.length >= 2;
+      const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
+        ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor, currentSide, mateOpts)
+        : [];
+      const suggestedPremove = (settings.showPremoveArrow && forcedMateSteps.length === 0 && Core.getSuggestedPremoveMove)
+        ? Core.getSuggestedPremoveMove(curGrid, top.pvLine, playerColor, currentSide)
+        : null;
 
       $('ep-mv').textContent = 'Opponent turn';
       updatePromoPill(null);
+      const oppMateTag = forcedMateSteps.length > 0 ? ` · Forced reply (M${Math.abs(top.mate)})` : '';
       $('ep-rs').textContent = oppThreat
-        ? `Opponent threat: ${Core.formatMoveDisplay(oppThreat, true)}`
+        ? `Opponent threat: ${Core.formatMoveDisplay(oppThreat, true)}${oppMateTag}`
         : 'Waiting for opponent move...';
       $('ep-th').textContent = (settings.showThreat && oppThreat)
         ? `Threat: ${Core.formatMoveDisplay(oppThreat, false)}`
-        : '';
+        : (suggestedPremove ? `Premove: ${Core.formatMoveDisplay(suggestedPremove, false)}` : '');
       setPillReadout('');
 
-      drawArrows(null, null, oppThreat, flipped, forcedMateSteps);
+      drawArrows(null, null, oppThreat, flipped, forcedMateSteps, null, suggestedPremove, 1);
     }
   }
 
@@ -2858,7 +2920,7 @@
     if (line.startsWith('info ') && line.includes(' pv ')) {
       const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
       const pvFull = line.match(/\bpv\s+((?:[a-h][1-8][a-h][1-8][qrbn]?\s*)+)/i);
-      const pvTokens = pvFull ? pvFull[1].trim().toLowerCase().split(/\s+/).slice(0, 8) : null;
+      const pvTokens = pvFull ? pvFull[1].trim().toLowerCase().split(/\s+/).slice(0, 12) : null;
       const pv = pvTokens && pvTokens.length ? [pvTokens[0], pvTokens[0], pvTokens[1] || null] : null;
       const cpM = line.match(/\bscore cp (-?\d+)/);
       const mtM = line.match(/\bscore mate (-?\d+)/);
@@ -3550,7 +3612,7 @@
 
   function syncArrowColorUi() {
     const col = getArrowColors();
-    for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate']) {
+    for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate', 'premove']) {
       const inp = $('ep-col-' + k);
       if (inp && inp.value.toUpperCase() !== col[k]) inp.value = col[k];
       const hex = $('ep-hex-' + k);
@@ -3562,8 +3624,8 @@
 
   function redrawActiveArrows() {
     lastArrowRenderKey = '';
-    if (activeArrows.primary || activeArrows.engineTop || activeArrows.threat || activeArrows.maxBest || (activeArrows.forcedMateSteps && activeArrows.forcedMateSteps.length)) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, activeArrows.maxBest);
+    if (activeArrows.primary || activeArrows.engineTop || activeArrows.threat || activeArrows.maxBest || activeArrows.premoveMove || (activeArrows.forcedMateSteps && activeArrows.forcedMateSteps.length)) {
+      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, activeArrows.maxBest, activeArrows.premoveMove, activeArrows.forcedMateStartNum);
     }
   }
 
@@ -3573,6 +3635,18 @@
     updateQuickChips();
     redrawActiveArrows();
   };
+  const showPmChk = $('ep-showpremove');
+  if (showPmChk) {
+    showPmChk.onchange = e => {
+      settings.showPremoveArrow = e.target.checked;
+      saveSettings();
+      if (lastCandidates.length > 0) {
+        renderAnalysis(lastCandidates, !searching);
+      } else {
+        redrawActiveArrows();
+      }
+    };
+  }
 
   const altSourceSel = $('ep-alt-source');
   if (altSourceSel) {
@@ -3592,7 +3666,7 @@
     };
   }
 
-  for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate']) {
+  for (const k of ['primary', 'alt', 'maxBest', 'threat', 'mate', 'premove']) {
     const inp = $('ep-col-' + k);
     if (!inp) continue;
     inp.addEventListener('input', e => {

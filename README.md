@@ -1,4 +1,4 @@
-# EvalPulse (`v3.9.3`)
+# EvalPulse (`v3.9.4`)
 
 Free, open-source, offline-first chess analysis overlay for **Android** (`Stockfish 19` native) and **Desktop Browsers** (Manifest V3 extension, single-threaded Stockfish WASM). No accounts, paywalls, daily limits, or external servers.
 
@@ -6,8 +6,8 @@ Free, open-source, offline-first chess analysis overlay for **Android** (`Stockf
 - **Automatic Opening Detection & Stockfish-Verified Book Moves:** Automatically detects 500+ replay-verified ECO opening lines (A00–E99) up to 16 plies (O(1) prefix + transposition-safe placement index) — including Ruy Lopez, Italian, Scotch, Petrov, Sicilian (Najdorf, Dragon, Sveshnikov, Alapin, Kan, Taimanov), French, Caro-Kann (Classical, Advance, Panov, Fantasy, Tartakower, Alien Gambit), Queen's Gambit, Slav, Semi-Slav, Nimzo-Indian, Catalan, King's Indian, Grünfeld, London, Jobava London, English, Réti, Scandinavian, Pirc, Modern, and Alekhine. Shows next expected theory moves and prefers book continuations within `28 cp` of Stockfish's top line, weighted toward openings that match your active personality.
 - **Sleek SVG Arrows:** Rounded **L-shaped knight arrows** (2-square leg first), thin dark outer outlines on every arrow and arrowhead, explicit promotion badges (`=Q`, `=R`, `=B`, `=N`), and customizable **Apple HIG color wells** for `Primary`, `Alt #1`, `Threat`, and `Forced Mate` with live-synced **About → Arrow Legend**.
 - **Merged `Alt #1` Arrow:** Switch `Alt #1` between **`Active Elo`** and **`3200 (Max)`** (via Engine tab or **`3200 Alt`** quick chip on Analyze). Automatically hides when identical to Primary so duplicate arrows never stack.
-- **Strictly Forced Mate Premoves:** Numbered dashed yellow follow-up arrows only appear when the opponent has strictly 1 legal reply, and stay visible during the opponent's forced reply.
-- **Exact Fluctuating Elo & Engine Controls:** Numerical inputs (no sliders) with inline validation: `Elo` (`800–3200`, `3200 = Max`), `Depth` (`1–30`), `Hash` (`16–512 MB`, default `64`), `MultiPV` (`1–4`), and `Threads` (`1–8`, default `2`). Optional **Fluctuate Elo Range** rolls exact whole integers on **your turn only** while opponent turns always calculate at **`3200 (Max)`**.
+- **Forced Mate & Optional Premove Arrows:** Numbered dashed yellow follow-up arrows only appear when the opponent has strictly 1 legal reply (now fixed for pawn promotions, en passant, and castling, up to 4 steps). Optional toggleable **Premove Arrow** (`P` badge, cyan dashed) previews your expected conditional reply to the opponent's predicted move.
+- **Exact Fluctuating Elo & Engine Controls:** Numerical inputs (no sliders) with inline validation: `Elo` (`800–3200`, `3200 = Max`), `Depth` (`1–30`), `Hash` (`16–512 MB`, default `64`), `MultiPV` (`1–6`, default `3`), and `Threads` (`1–8`, default `2`). Optional **Fluctuate Elo Range** rolls exact whole integers on **your turn only** while opponent turns always calculate at **`3200 (Max)`**.
 - **9 Elo-Scaled Playstyle Personalities:** `Engine Best`, `Human Realistic`, `Garry Kasparov`, `Mikhail Tal`, `Magnus Positional`, `Bobby Fischer`, `Anatoly Karpov`, `Trickster / Trap`, and `Speed / Bullet` with distinct trait scoring (capture value, core center squares, minor development, king pressure, prophylaxis, castling, knight maneuvers).
 - **Apple HIG UI & Themes:** Dark and Light themes (header sun/moon toggle) plus optional **Frosted Glass UI** across all nested cards, fields, inputs, and dropdowns (`prefers-reduced-transparency` fallback). Bundles **Inter v4.1** (`SIL OFL`).
 - **Position Tools:** Live eval bar, `Copy PGN` / `Copy FEN`, material balance bar, eval history log, board DOM diagnostic, JSON Export/Import settings, and TakeTakeTake mid-game orientation + SAN parity lock.
@@ -22,7 +22,7 @@ Free, open-source, offline-first chess analysis overlay for **Android** (`Stockf
 Download the latest APK from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 
 ### Browser Extension (Chrome / Edge / Brave / Firefox)
-1. Download and unzip **`EvalPulse-v3.9.3-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
+1. Download and unzip **`EvalPulse-v3.9.4-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 2. **Chrome / Edge / Brave:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 3. **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `manifest.json`.
 4. Open Chess.com, Lichess, or TakeTakeTake, click the EvalPulse toolbar icon, press **`Allow on <site>`** if prompted, and refresh (`F5`).
