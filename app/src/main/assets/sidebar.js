@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV394Injected) return;
+  if (window.__epV395Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV394Injected = true;
+  window.__epV395Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -119,6 +119,7 @@
         showThreat: settings.showThreat,
         showEngineLine: settings.showEngineLine,
         showPremoveArrow: settings.showPremoveArrow,
+        premoveSource: settings.premoveSource,
         showPillReadout: settings.showPillReadout,
         altArrowSource: settings.altArrowSource,
         showMaxBestArrow: settings.showMaxBestArrow,
@@ -152,6 +153,13 @@
   let maxPassRequestId = 0;
   let maxPassFen = '';
   let lastMaxBestMove = null;
+  let premovePassRequestId = 0;
+  let premovePassFen = '';
+  let premovePassBaseFen = '';
+  let premovePassGrid = null;
+  let premovePassEpSquare = null;
+  let premovePassCandidates = {};
+  let lastPremoveMove = null;
 
   function getArrowColors() {
     return Core.sanitizeArrowColors ? Core.sanitizeArrowColors(settings.arrowColors) : {
@@ -1956,7 +1964,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.4</span>
+          <span class="ep-ver">v3.9.5</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2158,9 +2166,16 @@
             <input type="checkbox" id="ep-showeng" ${settings.showEngineLine ? 'checked' : ''}>
           </label>
           <label class="ep-toggle-row">
-            <span>Premove Arrow (Expected Reply)</span>
+            <span>Premove Arrow (Opponent Turn Only)</span>
             <input type="checkbox" id="ep-showpremove" ${settings.showPremoveArrow ? 'checked' : ''}>
           </label>
+          <div class="ep-field">
+            <label class="ep-lbl" for="ep-premove-source">Premove Arrow Source</label>
+            <select class="ep-sel" id="ep-premove-source">
+              <option value="max" ${settings.premoveSource === 'max' ? 'selected' : ''}>3200 (Best)</option>
+              <option value="personality" ${settings.premoveSource === 'personality' ? 'selected' : ''}>Active Elo / Personality</option>
+            </select>
+          </div>
           <div class="ep-field">
             <label class="ep-lbl" for="ep-alt-source">Alt #1 Arrow Source</label>
             <select class="ep-sel" id="ep-alt-source">
@@ -2221,7 +2236,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.4</div>
+          <div class="ep-about-sec">EvalPulse v3.9.5</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2250,7 +2265,7 @@
             <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 line (Active Elo or 3200 Max) — hidden when identical to Primary</li>
             <li><span class="ep-swatch" id="ep-sw-threat" style="background:${getArrowColors().threat};"></span><b>Threat (dashed):</b> Opponent threat / reply</li>
             <li><span class="ep-swatch" id="ep-sw-mate" style="background:${getArrowColors().mate};"></span><b>Forced Mate (numbered dashed):</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
-            <li><span class="ep-swatch" id="ep-sw-premove" style="background:${getArrowColors().premove};"></span><b>Premove Arrow (dashed P):</b> Optional expected reply to the opponent's predicted move (not guaranteed — toggleable in Engine tab)</li>
+            <li><span class="ep-swatch" id="ep-sw-premove" style="background:${getArrowColors().premove};"></span><b>Premove Arrow (dashed P):</b> Opponent-turn-only expected reply to the opponent's predicted move (<b>3200 Best</b> or full <b>Active Elo / Personality</b> pass, toggleable in Engine tab — not guaranteed)</li>
             <li><span class="ep-promo-pill" style="padding:1px 4px;font-size:9px;margin-right:4px;">=N</span><b>Badge:</b> Explicit promotion piece (Q, R, B, N)</li>
           </ul>
 
@@ -2269,7 +2284,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.4</span>
+        <span>v3.9.5</span>
       </div>
     </aside>
   `;
@@ -2627,6 +2642,13 @@
     maxPassRequestId = 0;
     maxPassFen = '';
     lastMaxBestMove = null;
+    premovePassRequestId = 0;
+    premovePassFen = '';
+    premovePassBaseFen = '';
+    premovePassGrid = null;
+    premovePassEpSquare = null;
+    premovePassCandidates = {};
+    lastPremoveMove = null;
     predictedReply = null;
   }
 
@@ -2635,7 +2657,7 @@
     const colorKey = `${col.primary},${col.alt},${col.maxBest},${col.threat},${col.mate},${col.premove}`;
     const mateKey = (forcedMateSteps && forcedMateSteps.length > 0) ? forcedMateSteps.join(',') : '';
     const mateStart = Number.isFinite(forcedMateStartNum) ? forcedMateStartNum : 2;
-    const pmMove = (settings.showPremoveArrow && premoveMove) ? premoveMove : '';
+    const pmMove = (currentSide !== playerColor && settings.showPremoveArrow && premoveMove) ? premoveMove : '';
     const maxArrowMove = (settings.showMaxBestArrow && maxBest) ? maxBest : '';
     const renderKey = `${primary || ''}|${engineTop || ''}|${settings.showThreat ? (threat || '') : ''}|${settings.showEngineLine ? 1 : 0}|${maxArrowMove}|${flipped ? 1 : 0}|${mateKey}|${mateStart}|${pmMove}|${colorKey}`;
     const existing = document.getElementById('ep-arrow-svg');
@@ -2850,9 +2872,7 @@
       const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
         ? Core.getForcedMatePremoveSteps(g, chosenPv, playerColor, currentSide, mateOpts)
         : [];
-      const suggestedPremove = (settings.showPremoveArrow && forcedMateSteps.length === 0 && Core.getSuggestedPremoveMove)
-        ? Core.getSuggestedPremoveMove(g, chosenPv, playerColor, currentSide)
-        : null;
+      const suggestedPremove = null;
 
       const compactMv = Core.formatMoveDisplay(chosen.move, false);
       $('ep-mv').textContent = compactMv;
@@ -2867,10 +2887,10 @@
       lastThreatMove = threatMove;
       $('ep-th').textContent = (settings.showThreat && threatMove)
         ? `Threat: ${Core.formatMoveDisplay(threatMove, false)}`
-        : (suggestedPremove ? `Premove: ${Core.formatMoveDisplay(suggestedPremove, false)}` : '');
+        : '';
 
       const maxBestForDraw = settings.isMaxElo ? top.move : lastMaxBestMove;
-      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps, maxBestForDraw, suggestedPremove, 2);
+      drawArrows(chosen.move, top.move, threatMove, flipped, forcedMateSteps, maxBestForDraw, null, 2);
     } else {
       updateTurnBadge('opp');
       const oppThreat = top.move || predictedReply || lastThreatMove || null;
@@ -2879,9 +2899,14 @@
       const forcedMateSteps = (isPlayerForcedMate && Core.getForcedMatePremoveSteps)
         ? Core.getForcedMatePremoveSteps(curGrid, top.pvLine, playerColor, currentSide, mateOpts)
         : [];
-      const suggestedPremove = (settings.showPremoveArrow && forcedMateSteps.length === 0 && Core.getSuggestedPremoveMove)
-        ? Core.getSuggestedPremoveMove(curGrid, top.pvLine, playerColor, currentSide)
-        : null;
+      let suggestedPremove = null;
+      if (isFinal && settings.showPremoveArrow && forcedMateSteps.length === 0) {
+        if (settings.premoveSource === 'personality') {
+          suggestedPremove = lastPremoveMove || null;
+        } else if (Core.getSuggestedPremoveMove) {
+          suggestedPremove = Core.getSuggestedPremoveMove(curGrid, top.pvLine, playerColor, currentSide);
+        }
+      }
 
       $('ep-mv').textContent = 'Opponent turn';
       updatePromoPill(null);
@@ -2909,6 +2934,45 @@
           lastMaxBestMove = bmMatch[1].toLowerCase();
           lastArrowRenderKey = '';
           drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, lastMaxBestMove);
+        }
+      }
+      return;
+    }
+    if (premovePassRequestId > 0 && reqId === premovePassRequestId) {
+      if (line.startsWith('info ') && line.includes(' pv ')) {
+        const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
+        const pvFull = line.match(/\bpv\s+((?:[a-h][1-8][a-h][1-8][qrbn]?\s*)+)/i);
+        const pvTokens = pvFull ? pvFull[1].trim().toLowerCase().split(/\s+/).slice(0, 12) : null;
+        if (pvTokens && pvTokens.length) {
+          const cpM = line.match(/\bscore cp (-?\d+)/);
+          const mtM = line.match(/\bscore mate (-?\d+)/);
+          const mate = mtM ? parseInt(mtM[1], 10) : null;
+          const cp = mate !== null
+            ? (mate > 0 ? 10000 - mate : -10000 - mate)
+            : (cpM ? parseInt(cpM[1], 10) : 0);
+          premovePassCandidates[mpv] = { move: pvTokens[0], reply: pvTokens[1] || null, cp, mate, pvLine: pvTokens };
+        }
+      } else if (line.startsWith('bestmove')) {
+        const baseFen = premovePassBaseFen;
+        const pmGrid = premovePassGrid;
+        const pmEp = premovePassEpSquare;
+        const pmList = Object.keys(premovePassCandidates).map(Number).sort((a, b) => a - b).map(k => premovePassCandidates[k]);
+        premovePassRequestId = 0;
+        premovePassCandidates = {};
+        if (baseFen === lastFen && currentSide !== playerColor && settings.showPremoveArrow && settings.premoveSource === 'personality' && pmList.length > 0 && pmGrid) {
+          const pickedPm = Core.pickPersonalityMove(
+            pmList, pmGrid, settings.style, playerColor, getEffectiveElo(false),
+            { epSquare: pmEp, sideToMove: playerColor }
+          );
+          if (pickedPm && pickedPm.cand && pickedPm.cand.move) {
+            lastPremoveMove = pickedPm.cand.move.toLowerCase();
+            lastArrowRenderKey = '';
+            const thEl = $('ep-th');
+            if (thEl && !settings.showThreat) {
+              thEl.textContent = `Premove: ${Core.formatMoveDisplay(lastPremoveMove, false)}`;
+            }
+            drawArrows(null, null, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, null, lastPremoveMove, activeArrows.forcedMateStartNum);
+          }
         }
       }
       return;
@@ -2964,6 +3028,33 @@
             maxPassFen = lastFen;
           }
         } catch {}
+      }
+      // Full sequential Active Elo / Personality premove pass on opponent's turn after top.move is finalized
+      if (settings.showPremoveArrow && settings.premoveSource === 'personality' && currentSide !== playerColor && list.length > 0 && prevGrid && lastFen && hasNativeBridge() && window.NativeStockfish.analyze) {
+        const oppTop = list[0];
+        const hasForcedMate = (oppTop.mate !== null && oppTop.mate < 0 && Array.isArray(oppTop.pvLine) && oppTop.pvLine.length >= 2 && Core.getForcedMatePremoveSteps)
+          ? Core.getForcedMatePremoveSteps(prevGrid, oppTop.pvLine, playerColor, currentSide, { epSquare: fenState.epSquare, castling: fenState.castling }).length > 0
+          : false;
+        if (!hasForcedMate && oppTop && oppTop.move) {
+          const g1 = Core.applyUciToGrid(prevGrid, oppTop.move);
+          if (g1) {
+            try {
+              const nextSt = Core.updateFenStateFromDiff(fenState, prevGrid, g1, playerColor);
+              const postFen = Core.buildFen(g1, playerColor, nextSt);
+              const pmElo = getEffectiveElo(false);
+              const pmDepth = Math.min(settings.depth, 16);
+              const pmRet = window.NativeStockfish.analyze(postFen, pmElo, pmDepth, settings.multiPv, settings.threads, settings.hash, Boolean(settings.isMaxElo));
+              if (typeof pmRet === 'number' && pmRet > 0) {
+                premovePassRequestId = pmRet;
+                premovePassFen = postFen;
+                premovePassBaseFen = lastFen;
+                premovePassGrid = g1;
+                premovePassEpSquare = nextSt ? nextSt.epSquare : null;
+                premovePassCandidates = {};
+              }
+            } catch {}
+          }
+        }
       }
     }
   };
@@ -3639,8 +3730,30 @@
   if (showPmChk) {
     showPmChk.onchange = e => {
       settings.showPremoveArrow = e.target.checked;
+      if (!settings.showPremoveArrow) {
+        premovePassRequestId = 0;
+        lastPremoveMove = null;
+      }
       saveSettings();
-      if (lastCandidates.length > 0) {
+      if (settings.showPremoveArrow && settings.premoveSource === 'personality' && running && currentSide !== playerColor && lastFen) {
+        syncBoardState(true);
+      } else if (lastCandidates.length > 0) {
+        renderAnalysis(lastCandidates, !searching);
+      } else {
+        redrawActiveArrows();
+      }
+    };
+  }
+  const pmSourceSel = $('ep-premove-source');
+  if (pmSourceSel) {
+    pmSourceSel.onchange = e => {
+      settings.premoveSource = e.target.value === 'personality' ? 'personality' : 'max';
+      premovePassRequestId = 0;
+      lastPremoveMove = null;
+      saveSettings();
+      if (running && currentSide !== playerColor && settings.showPremoveArrow && lastFen) {
+        syncBoardState(true);
+      } else if (lastCandidates.length > 0) {
         renderAnalysis(lastCandidates, !searching);
       } else {
         redrawActiveArrows();

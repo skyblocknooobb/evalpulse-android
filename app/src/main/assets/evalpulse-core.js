@@ -149,6 +149,7 @@
       showThreat: src.showThreat !== undefined ? Boolean(src.showThreat) : true,
       showEngineLine: src.showEngineLine !== undefined ? Boolean(src.showEngineLine) : true,
       showPremoveArrow: src.showPremoveArrow !== undefined ? Boolean(src.showPremoveArrow) : false,
+      premoveSource: src.premoveSource === 'personality' ? 'personality' : 'max',
       showPillReadout: src.showPillReadout !== undefined ? Boolean(src.showPillReadout) : true,
       pillTopPct: clampInt(src.pillTopPct, 12, 86, 50),
       autoStart: Boolean(src.autoStart),
@@ -1983,7 +1984,7 @@
   }
 
   const api = {
-    VERSION: '3.9.4',
+    VERSION: '3.9.5',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

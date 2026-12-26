@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.4 Core & Regression Tests');
+console.log('EvalPulse v3.9.5 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.4');
+  assert.strictEqual(Core.VERSION, '3.9.5');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.4');
+  assert.strictEqual(manifest.version, '3.9.5');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.4') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.5') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -779,6 +779,22 @@ test('v3.9.4 promo mate-in-2 premove fix, premove arrow, MultiPV 6, and personal
   assert.ok(sb.includes('id="ep-showpremove"'), 'Missing Premove Arrow toggle');
   assert.ok(sb.includes('showPremoveArrow: settings.showPremoveArrow'), 'saveSettings() must persist showPremoveArrow');
   assert.ok(sb.includes('drawArrows(null, null, oppThreat, flipped, forcedMateSteps, null, suggestedPremove, 1)'), 'Opponent turn must use stepNum starting at 1');
+});
+
+test('v3.9.5 opponent-turn-only premove arrow and full personality premove pass', () => {
+  assert.strictEqual(Core.validateSettings({}).premoveSource, 'max');
+  assert.strictEqual(Core.validateSettings({ premoveSource: 'personality' }).premoveSource, 'personality');
+  assert.strictEqual(Core.validateSettings({ premoveSource: 'invalid' }).premoveSource, 'max');
+
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('premoveSource: settings.premoveSource'), 'saveSettings() must persist premoveSource');
+  assert.ok(sb.includes('id="ep-premove-source"'), 'Missing Premove Arrow Source dropdown');
+  assert.ok(
+    sb.includes("const pmMove = (currentSide !== playerColor && settings.showPremoveArrow && premoveMove) ? premoveMove : '';"),
+    'drawArrows() must enforce opponent-turn-only guard on premove arrow'
+  );
+  assert.ok(sb.includes('premovePassRequestId') && sb.includes('premovePassBaseFen'), 'Missing full personality premove pass state');
+  assert.ok(sb.includes('if (isFinal && settings.showPremoveArrow && forcedMateSteps.length === 0)'), 'Opponent-turn premove arrow must wait for final search');
 });
 
 if (process.exitCode) {
