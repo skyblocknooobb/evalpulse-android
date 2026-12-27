@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV395Injected) return;
+  if (window.__epV396Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV395Injected = true;
+  window.__epV396Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -198,12 +198,17 @@
           engineElo,
           settings.depth,
           settings.multiPv,
-          settings.threads,
+          IS_EXT_SHIM ? 1 : settings.threads,
           settings.hash,
           engineMax
         );
         if (typeof ret === 'number' && ret > 0) {
           currentRequestId = ret;
+        } else if (IS_EXT_SHIM) {
+          const wErr = (window.NativeStockfish.getError && window.NativeStockfish.getError()) || 'WASM worker failed to start (check stockfish/stockfish.js)';
+          setSearchingState(false);
+          $('ep-rs').textContent = wErr;
+          showToast(wErr);
         } else {
           currentRequestId++;
         }
@@ -1310,7 +1315,7 @@
       position: relative;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 3px;
+      gap: 0;
       padding: 7px 10px 9px;
       border-bottom: 1px solid var(--ep-border);
       flex-shrink: 0;
@@ -1318,7 +1323,13 @@
     .ep-sb-tab {
       position: relative;
       z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
       border: none;
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
       background: transparent;
       color: var(--ep-muted);
       font-family: var(--ep-font);
@@ -1330,6 +1341,7 @@
       transition: color 0.18s ease;
     }
     .ep-sb-tab:hover { color: var(--ep-text); }
+    .ep-sb-tab:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ep-cyan); }
     .ep-sb-tab.act { color: var(--ep-cyan); }
     .ep-tab-indicator {
       position: absolute;
@@ -1964,7 +1976,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.5</span>
+          <span class="ep-ver">v3.9.6</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2125,14 +2137,16 @@
           <div class="ep-grid-2">
             <div class="ep-field">
               <label class="ep-lbl" for="ep-threads">Threads</label>
-              <select class="ep-sel" id="ep-threads">
+              ${IS_EXT_SHIM
+                ? '<div class="ep-inp" style="display:flex;align-items:center;opacity:0.78;cursor:default;">1 (WASM)</div>'
+                : `<select class="ep-sel" id="ep-threads">
                 <option value="1" ${settings.threads === 1 ? 'selected' : ''}>1 Thread</option>
                 <option value="2" ${settings.threads === 2 ? 'selected' : ''}>2 Threads</option>
                 <option value="3" ${settings.threads === 3 ? 'selected' : ''}>3 Threads</option>
                 <option value="4" ${settings.threads === 4 ? 'selected' : ''}>4 Threads</option>
                 <option value="6" ${settings.threads === 6 ? 'selected' : ''}>6 Threads</option>
                 <option value="8" ${settings.threads === 8 ? 'selected' : ''}>8 Threads</option>
-              </select>
+              </select>`}
             </div>
             <div class="ep-field">
               <label class="ep-lbl" for="ep-hash">Hash (MB)</label>
@@ -2236,7 +2250,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.5</div>
+          <div class="ep-about-sec">EvalPulse v3.9.6</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2284,7 +2298,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.5</span>
+        <span>v3.9.6</span>
       </div>
     </aside>
   `;
@@ -3655,11 +3669,14 @@
     if (running) syncBoardState(true);
   });
 
-  $('ep-threads').onchange = e => {
-    settings.threads = Core.clampInt(e.target.value, Core.LIMITS.threads.min, Core.LIMITS.threads.max, 2);
-    saveSettings();
-    nativeSetOption('Threads', settings.threads);
-  };
+  const threadsSel = $('ep-threads');
+  if (threadsSel) {
+    threadsSel.onchange = e => {
+      settings.threads = Core.clampInt(e.target.value, Core.LIMITS.threads.min, Core.LIMITS.threads.max, 2);
+      saveSettings();
+      nativeSetOption('Threads', IS_EXT_SHIM ? 1 : settings.threads);
+    };
+  }
 
   $('ep-glass-mode').onchange = e => {
     settings.glassMode = e.target.checked;

@@ -1984,7 +1984,7 @@
   }
 
   const api = {
-    VERSION: '3.9.5',
+    VERSION: '3.9.6',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

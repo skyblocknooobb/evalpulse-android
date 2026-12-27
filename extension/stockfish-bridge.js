@@ -13,6 +13,7 @@
   const ALLOWED_OPTIONS = new Set(['Threads', 'Hash', 'MultiPV']);
   let worker = null;
   let workerReady = false;
+  let lastWorkerError = '';
   let waitingForReady = false;
   let latestRequestId = 0;
   let activeRequestId = 0;
@@ -82,13 +83,18 @@
       worker.onmessage = function (ev) {
         handleEngineLine(ev && ev.data !== undefined ? ev.data : ev);
       };
-      worker.onerror = function () {
+      worker.onerror = function (err) {
         workerReady = false;
+        lastWorkerError = (err && err.message) ? String(err.message) : 'Failed to load stockfish/stockfish.js WASM worker';
+        try { console.warn('[EvalPulse]', lastWorkerError); } catch {}
       };
+      lastWorkerError = '';
       postLine('uci');
       return true;
-    } catch {
+    } catch (err) {
       worker = null;
+      lastWorkerError = (err && err.message) ? String(err.message) : 'Could not start Stockfish WASM worker';
+      try { console.warn('[EvalPulse]', lastWorkerError); } catch {}
       return false;
     }
   }
@@ -100,9 +106,10 @@
   }
 
   function buildSearchCommands(fen, elo, depth, multiPv, threads, hashMb, isMaxElo) {
-    const safeThreads = clamp(threads, 1, 4, 1);
+    // Browser extension runs single-threaded Stockfish WASM (no SharedArrayBuffer/COOP+COEP)
+    const safeThreads = 1;
     const safeHash = clamp(hashMb, 16, 512, 64);
-    const safeMultiPv = clamp(multiPv, 1, 4, 2);
+    const safeMultiPv = clamp(multiPv, 1, 6, 3);
     const safeDepth = clamp(depth, 1, 30, 14);
     const safeElo = clamp(elo, 600, 3200, 1600);
 
@@ -132,7 +139,8 @@
       if (!ALLOWED_OPTIONS.has(cleanName)) return;
       if (cleanName.includes('\n') || cleanValue.includes('\n')) return;
       if (!ensureWorker()) return;
-      postLine(`setoption name ${cleanName} value ${cleanValue}`);
+      const finalValue = cleanName === 'Threads' ? '1' : cleanValue;
+      postLine(`setoption name ${cleanName} value ${finalValue}`);
     },
     analyze(fen, elo, depth, multiPv, threads, hashMb, isMaxElo) {
       const cleanFen = String(fen || '').trim();
@@ -155,6 +163,9 @@
     },
     isReady() {
       return workerReady;
+    },
+    getError() {
+      return lastWorkerError;
     }
   };
 

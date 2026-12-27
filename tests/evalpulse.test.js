@@ -18,7 +18,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.5 Core & Regression Tests');
+console.log('EvalPulse v3.9.6 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -205,7 +205,7 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 
 // 8. v3.5.1 Version & Pill Settings
 test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.5');
+  assert.strictEqual(Core.VERSION, '3.9.6');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +312,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.5');
+  assert.strictEqual(manifest.version, '3.9.6');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +575,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.5') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v3.9.6') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -795,6 +795,19 @@ test('v3.9.5 opponent-turn-only premove arrow and full personality premove pass'
   );
   assert.ok(sb.includes('premovePassRequestId') && sb.includes('premovePassBaseFen'), 'Missing full personality premove pass state');
   assert.ok(sb.includes('if (isFinal && settings.showPremoveArrow && forcedMateSteps.length === 0)'), 'Opponent-turn premove arrow must wait for final search');
+});
+
+test('v3.9.6 PC extension locks Threads=1, syncs MultiPV 6, surfaces errors, and fixes tab centering/focus', () => {
+  const br = fs.readFileSync(path.join(__dirname, '..', 'extension/stockfish-bridge.js'), 'utf8');
+  assert.ok(br.includes('const safeThreads = 1;'), 'Extension bridge must force Threads=1 for single-threaded WASM');
+  assert.ok(br.includes('clamp(multiPv, 1, 6, 3)'), 'Extension bridge must allow MultiPV 1-6 in lockstep with core');
+  assert.ok(br.includes('getError()'), 'Extension bridge must expose getError() instead of silently failing');
+
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('1 (WASM)'), 'Extension UI must display locked 1 (WASM) instead of Threads dropdown');
+  assert.ok(sb.includes('outline: none;'), 'Tabs must suppress default blue browser focus ring');
+  assert.ok(sb.includes('gap: 0;') && sb.includes('justify-content: center;'), 'Tabs must be centered with gap: 0 to match sliding underline');
+  assert.ok(sb.includes('IS_EXT_SHIM ? 1 : settings.threads'), 'nativeAnalyze must pass 1 thread on extension');
 });
 
 if (process.exitCode) {

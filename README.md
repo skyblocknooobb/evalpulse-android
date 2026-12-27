@@ -1,4 +1,4 @@
-# EvalPulse (`v3.9.5`)
+# EvalPulse (`v3.9.6`)
 
 Free, open-source, offline-first chess analysis overlay for **Android** (`Stockfish 19` native) and **Desktop Browsers** (Manifest V3 extension, single-threaded Stockfish WASM). No accounts, paywalls, daily limits, or external servers.
 
@@ -22,7 +22,7 @@ Free, open-source, offline-first chess analysis overlay for **Android** (`Stockf
 Download the latest APK from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 
 ### Browser Extension (Chrome / Edge / Brave / Firefox)
-1. Download and unzip **`EvalPulse-v3.9.5-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
+1. Download and unzip **`EvalPulse-v3.9.6-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 2. **Chrome / Edge / Brave:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 3. **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `manifest.json`.
 4. Open Chess.com, Lichess, or TakeTakeTake, click the EvalPulse toolbar icon, press **`Allow on <site>`** if prompted, and refresh (`F5`).
