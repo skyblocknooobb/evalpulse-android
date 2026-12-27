@@ -1,10 +1,10 @@
 (function() {
   'use strict';
 
-  if (window.__epV396Injected) return;
+  if (window.__epV397Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV396Injected = true;
+  window.__epV397Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
@@ -37,7 +37,14 @@
     }
   }
 
-  let settings = Core.validateSettings(loadRawConfig());
+  const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
+  const rawCfg = loadRawConfig();
+  if (IS_EXT_SHIM) {
+    if (rawCfg.depth === undefined) rawCfg.depth = 18;
+    if (rawCfg.hash === undefined) rawCfg.hash = 128;
+    rawCfg.threads = 1;
+  }
+  let settings = Core.validateSettings(rawCfg);
   let sidebarOpen = false;
 
   // Runtime session state
@@ -68,7 +75,6 @@
   let lastOpeningStyle = '';
   let lastOpeningBookHint = '';
   let lastOpeningNextMoves = [];
-  const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
   let lastMoveListRaw = '';
   let lastParsedMoves = [];
 
@@ -1976,7 +1982,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.6</span>
+          <span class="ep-ver">v3.9.7</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2250,7 +2256,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.6</div>
+          <div class="ep-about-sec">EvalPulse v3.9.7</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2262,7 +2268,7 @@
             <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
             <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
             <li><b>MultiPV (1–6):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, <b>3</b> for balanced variety, or <b>5–6</b> for stronger personality choice (slower on mobile).</li>
-            <li><b>Depth 18+ &amp; 3200 Alt:</b> At <b>Depth 18+</b>, iterative deepening takes exponentially longer on mobile CPUs, so closely ranked moves can oscillate/flicker as each new ply finishes. Enabling <b>3200 Alt</b> also triggers a second sequential search pass (capped at Depth 16) after your active-Elo search completes. Recommended mobile setup: <b>Depth 12–16</b>, <b>Threads = 2</b>, <b>Hash = 64–128 MB</b>.</li>
+            <li><b>Depth 18+ &amp; 3200 Alt:</b> At <b>Depth 18+</b>, iterative deepening takes exponentially longer on mobile CPUs, so closely ranked moves can oscillate/flicker as each new ply finishes. Enabling <b>3200 Alt</b> also triggers a second sequential search pass (capped at Depth 16) after your active-Elo search completes. Recommended <b>Mobile (Android):</b> <b>Depth 12–16</b>, <b>Threads = 2</b>, <b>Hash = 64–128 MB</b>. Recommended <b>PC Extension (WASM):</b> <b>Depth 16–20</b>, <b>Threads = 1 (locked)</b>, <b>Hash = 128–256 MB</b>.</li>
           </ul>
 
           <div class="ep-about-sec">Fluctuate Elo Legend</div>
@@ -2298,7 +2304,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.6</span>
+        <span>v3.9.7</span>
       </div>
     </aside>
   `;

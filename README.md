@@ -1,4 +1,4 @@
-# EvalPulse (`v3.9.6`)
+# EvalPulse (`v3.9.7`)
 
 Free, open-source, offline-first chess analysis overlay for **Android** (`Stockfish 19` native) and **Desktop Browsers** (Manifest V3 extension, single-threaded Stockfish WASM). No accounts, paywalls, daily limits, or external servers.
 
@@ -22,7 +22,7 @@ Free, open-source, offline-first chess analysis overlay for **Android** (`Stockf
 Download the latest APK from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 
 ### Browser Extension (Chrome / Edge / Brave / Firefox)
-1. Download and unzip **`EvalPulse-v3.9.6-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
+1. Download and unzip **`EvalPulse-v3.9.7-extension.zip`** from [**Releases**](https://github.com/skyblocknooobb/evalpulse-android/releases/latest).
 2. **Chrome / Edge / Brave:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 3. **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `manifest.json`.
 4. Open Chess.com, Lichess, or TakeTakeTake, click the EvalPulse toolbar icon, press **`Allow on <site>`** if prompted, and refresh (`F5`).
@@ -33,7 +33,7 @@ Download the latest APK from [**Releases**](https://github.com/skyblocknooobb/ev
 
 ## FAQ
 - **Why do arrows oscillate or flicker at Depth 18 or higher, and why does `3200 Alt` feel slower?**
-  At **Depth 18+**, Stockfish's iterative deepening takes exponentially longer per ply on mobile CPUs, so closely ranked candidate moves can trade places (causing arrows to oscillate/flicker) before the search finishes. When **`3200 Alt`** is enabled (and your active Elo is below 3200), EvalPulse runs a **second sequential search pass** at 3200 Elo (capped at Depth 16) after the main pass completes, which adds extra wait time per move. On mobile, we recommend **Depth 12–16**, **Threads = 2**, and **Hash = 64–128 MB**.
+  At **Depth 18+**, Stockfish's iterative deepening takes exponentially longer per ply on mobile CPUs, so closely ranked candidate moves can trade places (causing arrows to oscillate/flicker) before the search finishes. When **`3200 Alt`** is enabled (and your active Elo is below 3200), EvalPulse runs a **second sequential search pass** at 3200 Elo (capped at Depth 16) after the main pass completes, which adds extra wait time per move. On mobile (Android), we recommend **Depth 12–16**, **Threads = 2**, and **Hash = 64–128 MB**. On PC extension (single-threaded WASM), defaults are higher (**Depth 18**, **Hash = 128 MB**, **Threads = 1 locked**; recommended **Depth 16–20**, **Hash = 128–256 MB**).
 
 ## Build & Test
 ```bash

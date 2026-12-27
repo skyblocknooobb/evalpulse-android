@@ -12,6 +12,8 @@
 
   const ALLOWED_OPTIONS = new Set(['Threads', 'Hash', 'MultiPV']);
   let worker = null;
+  let workerLoading = false;
+  let workerBlobUrl = '';
   let workerReady = false;
   let lastWorkerError = '';
   let waitingForReady = false;
@@ -75,21 +77,66 @@
     }
   }
 
+  function attachWorker(w) {
+    worker = w;
+    worker.onmessage = function (ev) {
+      handleEngineLine(ev && ev.data !== undefined ? ev.data : ev);
+    };
+    worker.onerror = function (err) {
+      workerReady = false;
+      lastWorkerError = (err && err.message) ? String(err.message) : 'Failed to load stockfish/stockfish.js WASM worker';
+      try { console.warn('[EvalPulse]', lastWorkerError); } catch {}
+    };
+    lastWorkerError = '';
+    postLine('uci');
+    if (waitingForReady && pendingCommands && pendingCommands.length) {
+      postLine('isready');
+    }
+  }
+
   function ensureWorker() {
     if (worker) return true;
-    if (typeof Worker === 'undefined') return false;
-    try {
-      worker = new Worker(resolveWorkerUrl());
-      worker.onmessage = function (ev) {
-        handleEngineLine(ev && ev.data !== undefined ? ev.data : ev);
-      };
-      worker.onerror = function (err) {
-        workerReady = false;
-        lastWorkerError = (err && err.message) ? String(err.message) : 'Failed to load stockfish/stockfish.js WASM worker';
-        try { console.warn('[EvalPulse]', lastWorkerError); } catch {}
-      };
+    if (workerLoading) return true;
+    if (typeof Worker === 'undefined') {
+      lastWorkerError = 'Web Workers are not supported in this browser.';
+      return false;
+    }
+    const url = resolveWorkerUrl();
+    const baseUrl = url.slice(0, url.lastIndexOf('/') + 1);
+    const isExtUrl = /^(chrome-extension|moz-extension):/i.test(url);
+
+    // Chrome/Edge MV3 content scripts cannot construct a cross-origin Worker directly
+    // from chrome-extension:// URLs. Fetch into a same-origin Blob Worker with locateFile.
+    if (isExtUrl && typeof fetch === 'function' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      workerLoading = true;
       lastWorkerError = '';
-      postLine('uci');
+      fetch(url)
+        .then(function (resp) {
+          if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : '?') + ' loading stockfish/stockfish.js');
+          return resp.text();
+        })
+        .then(function (code) {
+          const prelude = 'self.Module = Object.assign({}, self.Module || {}, { locateFile: function(p){ return ' + JSON.stringify(baseUrl) + ' + p; } });\n';
+          const blob = new Blob([prelude + code], { type: 'application/javascript' });
+          workerBlobUrl = URL.createObjectURL(blob);
+          const w = new Worker(workerBlobUrl);
+          workerLoading = false;
+          attachWorker(w);
+        })
+        .catch(function (err) {
+          workerLoading = false;
+          if (workerBlobUrl) {
+            try { URL.revokeObjectURL(workerBlobUrl); } catch {}
+            workerBlobUrl = '';
+          }
+          lastWorkerError = (err && err.message) ? String(err.message) : 'Failed to fetch stockfish/stockfish.js WASM worker';
+          try { console.warn('[EvalPulse]', lastWorkerError); } catch {}
+        });
+      return true;
+    }
+
+    try {
+      attachWorker(new Worker(url));
       return true;
     } catch (err) {
       worker = null;
