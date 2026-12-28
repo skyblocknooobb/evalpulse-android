@@ -230,10 +230,6 @@
       eloMax,
       altArrowSource: src.altArrowSource === 'max' ? 'max' : 'active',
       showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
-      preferredWhiteOpening: VALID_PREF_WHITE.has(src.preferredWhiteOpening) ? src.preferredWhiteOpening : 'any',
-      preferredBlackOpening: VALID_PREF_BLACK.has(src.preferredBlackOpening) ? src.preferredBlackOpening : 'any',
-      preferredWhiteOpenings: sanitizePreferredOpenings(src.preferredWhiteOpenings, src.preferredWhiteOpening, 'w'),
-      preferredBlackOpenings: sanitizePreferredOpenings(src.preferredBlackOpenings, src.preferredBlackOpening, 'b'),
       arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
@@ -2295,12 +2291,10 @@
   }
 
   const api = {
-    VERSION: '4.0.2',
+    VERSION: '4.0.3',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
-    PREFERRED_WHITE_OPENINGS,
-    PREFERRED_BLACK_OPENINGS,
     getAllOpeningsCatalog,
     isGambitOpeningName,
     LIMITS,

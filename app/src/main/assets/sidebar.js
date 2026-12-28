@@ -2040,7 +2040,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.0.2</span>
+          <span class="ep-ver">v4.0.3</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2255,26 +2255,6 @@
             </select>
           </div>
           <div class="ep-field">
-            <label class="ep-lbl">Preferred White Openings</label>
-            <div class="ep-op-chips" id="ep-pref-white-chips"></div>
-            <button type="button" class="ep-op-toggle" id="ep-pref-white-btn"><span>+ Pick any opening or variation</span><span>▾</span></button>
-            <div class="ep-op-drawer" id="ep-pref-white-drawer" style="display:none;">
-              <input type="text" class="ep-op-search" id="ep-pref-white-search" placeholder="Search name, variation, or moves (e.g. alien, e4 c6)...">
-              <div class="ep-op-meta"><span id="ep-pref-white-count"></span><div><button type="button" id="ep-pref-white-clear">Clear</button> · <button type="button" id="ep-pref-white-done">Done</button></div></div>
-              <div class="ep-op-list" id="ep-pref-white-list"></div>
-            </div>
-          </div>
-          <div class="ep-field">
-            <label class="ep-lbl">Preferred Black Defenses</label>
-            <div class="ep-op-chips" id="ep-pref-black-chips"></div>
-            <button type="button" class="ep-op-toggle" id="ep-pref-black-btn"><span>+ Pick any defense or gambit</span><span>▾</span></button>
-            <div class="ep-op-drawer" id="ep-pref-black-drawer" style="display:none;">
-              <input type="text" class="ep-op-search" id="ep-pref-black-search" placeholder="Search defense, variation, or moves (e.g. caro-kann, stafford)...">
-              <div class="ep-op-meta"><span id="ep-pref-black-count"></span><div><button type="button" id="ep-pref-black-clear">Clear</button> · <button type="button" id="ep-pref-black-done">Done</button></div></div>
-              <div class="ep-op-list" id="ep-pref-black-list"></div>
-            </div>
-          </div>
-          <div class="ep-field">
             <label class="ep-lbl" for="ep-alt-source">Alt #1 Arrow Source</label>
             <select class="ep-sel" id="ep-alt-source">
               <option value="active" ${settings.altArrowSource === 'active' ? 'selected' : ''}>Active Elo</option>
@@ -2334,7 +2314,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.0.2</div>
+          <div class="ep-about-sec">EvalPulse v4.0.3</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2382,7 +2362,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.0.2</span>
+        <span>v4.0.3</span>
       </div>
     </aside>
   `;
@@ -2982,22 +2962,16 @@
       updateTurnBadge('you');
       const g = curGrid;
       // Prefer verified opening book theory (and user's preferred opening) while in book; fallback to personality
-      const prefOpenings = playerColor === 'b'
-        ? (Array.isArray(settings.preferredBlackOpenings) ? settings.preferredBlackOpenings : [])
-        : (Array.isArray(settings.preferredWhiteOpenings) ? settings.preferredWhiteOpenings : []);
       const bookPick = (Core.pickBookVerifiedCandidate && lastParsedMoves.length <= 24)
         ? Core.pickBookVerifiedCandidate(
             list, g, lastOpeningNextMoves,
             30,
             settings.style, lastOpeningName || '',
-            { sideToMove: currentSide, preferredOpenings: prefOpenings, moves: lastParsedMoves }
+            { sideToMove: currentSide, moves: lastParsedMoves }
           )
         : null;
       const picked = bookPick
-        ? {
-            cand: bookPick.cand,
-            note: `${bookPick.preferred ? (bookPick.isGambit ? 'Preferred Gambit' : 'Preferred Book') : 'Book Theory'}: ${bookPick.bookSan}`
-          }
+        ? { cand: bookPick.cand, note: `Book Theory: ${bookPick.bookSan}` }
         : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
       if (!picked) return;
       const chosen = picked.cand;
@@ -3927,93 +3901,7 @@
       }
     };
   }
-  function mountOpeningPicker(sideKey) {
-    const key = sideKey === 'b' ? 'preferredBlackOpenings' : 'preferredWhiteOpenings';
-    const prefix = sideKey === 'b' ? 'ep-pref-black' : 'ep-pref-white';
-    const chipsEl = $(`${prefix}-chips`);
-    const btnEl = $(`${prefix}-btn`);
-    const drawerEl = $(`${prefix}-drawer`);
-    const searchEl = $(`${prefix}-search`);
-    const countEl = $(`${prefix}-count`);
-    const listEl = $(`${prefix}-list`);
-    const clearEl = $(`${prefix}-clear`);
-    const doneEl = $(`${prefix}-done`);
-    if (!chipsEl || !btnEl || !drawerEl || !searchEl || !listEl) return { renderChips: () => {}, renderList: () => {} };
-
-    const getSelected = () => Array.isArray(settings[key]) ? settings[key] : [];
-    const setSelected = next => {
-      settings[key] = next;
-      saveSettings();
-      renderChips();
-      renderList();
-      if (running) syncBoardState(true);
-    };
-
-    const renderChips = () => {
-      const sel = getSelected();
-      if (!sel.length) {
-        chipsEl.innerHTML = '<span class="ep-op-empty">Any (Personality + general theory)</span>';
-        return;
-      }
-      chipsEl.innerHTML = sel.map(name => {
-        const gambit = Core.isGambitOpeningName && Core.isGambitOpeningName(name);
-        const safe = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-        return `<span class="ep-op-chip${gambit ? ' gambit' : ''}"><span>${safe}</span><button type="button" data-rm="${safe}" aria-label="Remove">×</button></span>`;
-      }).join('');
-      chipsEl.querySelectorAll('button[data-rm]').forEach(btn => {
-        btn.onclick = () => {
-          const target = btn.getAttribute('data-rm');
-          setSelected(getSelected().filter(x => x !== target));
-        };
-      });
-    };
-
-    const renderList = () => {
-      const catalog = Core.getAllOpeningsCatalog ? Core.getAllOpeningsCatalog() : [];
-      const q = (searchEl.value || '').trim().toLowerCase();
-      const selSet = new Set(getSelected());
-      const matches = q
-        ? catalog.filter(o => o.name.toLowerCase().includes(q) || o.moves.toLowerCase().includes(q) || (q === 'gambit' && o.isGambit))
-        : catalog;
-      const shown = matches.slice(0, 60);
-      if (countEl) countEl.textContent = `Showing ${shown.length} of ${matches.length}`;
-      listEl.innerHTML = shown.map(o => {
-        const isSel = selSet.has(o.name);
-        const safeName = o.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-        const safeMoves = o.moves.length > 44 ? o.moves.slice(0, 44) + '…' : o.moves;
-        return `<button type="button" class="ep-op-item${isSel ? ' selected' : ''}" data-op="${safeName}"><span>${isSel ? '✓ ' : ''}${safeName}<span class="ep-op-item-sub">${safeMoves}</span></span>${o.isGambit ? '<span class="ep-op-badge">Gambit</span>' : ''}</button>`;
-      }).join('');
-      listEl.querySelectorAll('button[data-op]').forEach(btn => {
-        btn.onclick = () => {
-          const name = btn.getAttribute('data-op');
-          const cur = getSelected().slice();
-          const idx = cur.indexOf(name);
-          if (idx >= 0) cur.splice(idx, 1);
-          else if (cur.length < 40) cur.push(name);
-          setSelected(cur);
-        };
-      });
-    };
-
-    btnEl.onclick = () => {
-      const open = drawerEl.style.display !== 'none';
-      drawerEl.style.display = open ? 'none' : 'block';
-      if (!open) {
-        renderList();
-        try { searchEl.focus(); } catch {}
-      }
-    };
-    searchEl.oninput = () => renderList();
-    if (clearEl) clearEl.onclick = () => setSelected([]);
-    if (doneEl) doneEl.onclick = () => { drawerEl.style.display = 'none'; };
-    renderChips();
-    return { renderChips, renderList };
-  }
-
-  const whiteOpeningPicker = mountOpeningPicker('w');
-  const blackOpeningPicker = mountOpeningPicker('b');
-
-    const pmSourceSel = $('ep-premove-source');
+  const pmSourceSel = $('ep-premove-source');
   if (pmSourceSel) {
     pmSourceSel.onchange = e => {
       settings.premoveSource = e.target.value === 'personality' ? 'personality' : 'max';
@@ -4145,8 +4033,6 @@
 
     const pmSel = $('ep-premove-source');
     if (pmSel) pmSel.value = settings.premoveSource === 'personality' ? 'personality' : 'max';
-    if (whiteOpeningPicker && whiteOpeningPicker.renderChips) whiteOpeningPicker.renderChips();
-    if (blackOpeningPicker && blackOpeningPicker.renderChips) blackOpeningPicker.renderChips();
         const altSel = $('ep-alt-source');
     if (altSel) altSel.value = settings.altArrowSource === 'max' ? 'max' : 'active';
 
