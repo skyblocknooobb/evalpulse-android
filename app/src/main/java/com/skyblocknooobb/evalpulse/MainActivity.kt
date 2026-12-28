@@ -45,10 +45,11 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "4.1.4"
+        private const val APP_VERSION = "4.1.5"
         private const val PREFS_NAME = "evalpulse_prefs"
         private const val PREF_GLASS_MODE = "glass_mode"
         private const val PREF_THEME = "theme"
+        private const val PREF_GLOBAL_CFG = "global_config_json"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
         private val ALLOWED_ENGINE_OPTIONS = setOf("Threads", "Hash", "MultiPV")
 
@@ -451,7 +452,7 @@ class MainActivity : AppCompatActivity() {
             page.web?.visibility = if (page.web === web) View.VISIBLE else View.GONE
         }
         updateTabColors()
-        web.evaluateJavascript("window.__epSyncGlobalAppearance && window.__epSyncGlobalAppearance();", null)
+        web.evaluateJavascript("window.__epSyncGlobalSettings && window.__epSyncGlobalSettings(); window.__epSyncGlobalAppearance && window.__epSyncGlobalAppearance();", null)
 
         val activeUrl = web.url ?: target.url
         currentPageSupported = isSupportedUrl(activeUrl)
@@ -786,6 +787,17 @@ class MainActivity : AppCompatActivity() {
                     applyBottomBarGlass(enabled, appTheme)
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun getGlobalConfig(): String {
+            return getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_GLOBAL_CFG, "") ?: ""
+        }
+
+        @JavascriptInterface
+        fun setGlobalConfig(json: String) {
+            if (json.length > 65536) return
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(PREF_GLOBAL_CFG, json).apply()
         }
 
         @JavascriptInterface

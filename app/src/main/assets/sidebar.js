@@ -30,6 +30,14 @@
 
   function loadRawConfig() {
     try {
+      if (!IS_EXT_SHIM && window.NativeStockfish && typeof window.NativeStockfish.getGlobalConfig === 'function') {
+        const nativeRaw = window.NativeStockfish.getGlobalConfig();
+        if (nativeRaw && nativeRaw.length > 2) {
+          return JSON.parse(nativeRaw);
+        }
+      }
+    } catch {}
+    try {
       let raw = localStorage.getItem(STORE);
       if (!raw) {
         for (const k of LEGACY_STORES) {
@@ -130,35 +138,46 @@
   let lastArrowRenderKey = '';
 
   function saveSettings() {
+    const json = JSON.stringify({
+      elo: settings.elo,
+      isMaxElo: settings.isMaxElo,
+      eloFluctuate: settings.eloFluctuate,
+      eloMin: settings.eloMin,
+      eloMax: settings.eloMax,
+      depth: settings.depth,
+      threads: settings.threads,
+      hash: settings.hash,
+      multiPv: settings.multiPv,
+      style: settings.style,
+      customAggression: settings.customAggression,
+      customSimplification: settings.customSimplification,
+      adaptiveDepth: settings.adaptiveDepth,
+      adaptiveDepthSec: settings.adaptiveDepthSec,
+      adaptiveDepthLevel: settings.adaptiveDepthLevel,
+      theme: settings.theme,
+      activeTab: settings.activeTab,
+      showThreat: settings.showThreat,
+      showEngineLine: settings.showEngineLine,
+      showPremoveArrow: settings.showPremoveArrow,
+      premoveSource: settings.premoveSource,
+      showPillReadout: settings.showPillReadout,
+      altArrowSource: settings.altArrowSource,
+      showMaxBestArrow: settings.showMaxBestArrow,
+      arrowColors: getArrowColors(),
+      glassMode: settings.glassMode,
+      pillTopPct: settings.pillTopPct,
+      sitePrefs: Object.assign({}, settings.sitePrefs || {}, {
+        [SITE]: Object.assign({}, (settings.sitePrefs && settings.sitePrefs[SITE]) || {}, { pillTopPct: settings.pillTopPct })
+      }),
+      autoStart: settings.autoStart
+    });
     try {
-      localStorage.setItem(STORE, JSON.stringify({
-        elo: settings.elo,
-        isMaxElo: settings.isMaxElo,
-        eloFluctuate: settings.eloFluctuate,
-        eloMin: settings.eloMin,
-        eloMax: settings.eloMax,
-        depth: settings.depth,
-        threads: settings.threads,
-        hash: settings.hash,
-        multiPv: settings.multiPv,
-        style: settings.style,
-        theme: settings.theme,
-        activeTab: settings.activeTab,
-        showThreat: settings.showThreat,
-        showEngineLine: settings.showEngineLine,
-        showPremoveArrow: settings.showPremoveArrow,
-        premoveSource: settings.premoveSource,
-        showPillReadout: settings.showPillReadout,
-        altArrowSource: settings.altArrowSource,
-        showMaxBestArrow: settings.showMaxBestArrow,
-        arrowColors: getArrowColors(),
-        glassMode: settings.glassMode,
-        pillTopPct: settings.pillTopPct,
-        sitePrefs: Object.assign({}, settings.sitePrefs || {}, {
-          [SITE]: Object.assign({}, (settings.sitePrefs && settings.sitePrefs[SITE]) || {}, { pillTopPct: settings.pillTopPct })
-        }),
-        autoStart: settings.autoStart
-      }));
+      if (!IS_EXT_SHIM && window.NativeStockfish && typeof window.NativeStockfish.setGlobalConfig === 'function') {
+        window.NativeStockfish.setGlobalConfig(json);
+      }
+    } catch {}
+    try {
+      localStorage.setItem(STORE, json);
     } catch {}
   }
 
@@ -2153,7 +2172,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.1.4</span>
+          <span class="ep-ver">v4.1.5</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2454,7 +2473,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.1.4</div>
+          <div class="ep-about-sec">EvalPulse v4.1.5</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2515,7 +2534,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.1.4</span>
+        <span>v4.1.5</span>
       </div>
     </aside>
   `;
@@ -2566,6 +2585,17 @@
     const g = $('ep-glass-mode');
     if (g) g.checked = Boolean(settings.glassMode);
     applyTheme(false);
+  };
+
+  window.__epSyncGlobalSettings = function () {
+    if (IS_EXT_SHIM || !window.NativeStockfish || typeof window.NativeStockfish.getGlobalConfig !== 'function') return;
+    try {
+      const nativeRaw = window.NativeStockfish.getGlobalConfig();
+      if (!nativeRaw || nativeRaw.length <= 2) return;
+      settings = Core.validateSettings(JSON.parse(nativeRaw));
+      loadGlobalAppearanceFromNative();
+      syncControlsFromSettings();
+    } catch (_) {}
   };
 
   function getSitePillTopPct() {
