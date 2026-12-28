@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
@@ -30,6 +31,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -37,12 +39,32 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "3.9.7"
+        private const val APP_VERSION = "4.0.0"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
+        private val ALLOWED_ENGINE_OPTIONS = setOf("Threads", "Hash", "MultiPV")
+
+        private const val GL_PRESERVE_PATCH = """
+            (function() {
+              if (window.__epWebGlPreserved) return;
+              window.__epWebGlPreserved = true;
+              const orig = HTMLCanvasElement.prototype.getContext;
+              HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+                if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+                  this.__epIsWebGL = true;
+                  const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+                  return orig.call(this, type, merged);
+                }
+                return orig.apply(this, arguments);
+              };
+            })();
+        """
     }
+
+    private data class ActiveRequest(val id: Int, val tabIndex: Int)
 
     private class SitePage(val label: String, val icon: String, val url: String) {
         var web: WebView? = null
+        var bridge: StockfishBridge? = null
         lateinit var tab: TextView
     }
 
@@ -54,6 +76,7 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile private var currentTab = 0
     @Volatile private var isDestroyedFlag = false
+    @Volatile private var currentPageSupported = true
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
 
@@ -67,12 +90,13 @@ class MainActivity : AppCompatActivity() {
     private var sfReader: BufferedReader? = null
     private val sfLock = Any()
     private val sfStarted = AtomicBoolean(false)
-    private val activeRequestId = AtomicInteger(0)
     private val latestRequestId = AtomicInteger(0)
+    private val activeRequest = AtomicReference<ActiveRequest?>(null)
     private val waitingForReady = AtomicBoolean(false)
     private var pendingCommands: List<String>? = null
     private var pendingRequestId: Int = 0
-    private var activeTabForRequest: Int = 0
+    private var pendingRequestTab: Int = 0
+    private val pendingOptionCmds = mutableListOf<String>()
 
     // Cached UCI options to avoid redundant setoption overhead
     private var lastHash = -1
@@ -147,92 +171,117 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun isHostMatch(host: String?, domain: String): Boolean {
+        if (host.isNullOrBlank()) return false
+        val lower = host.lowercase()
+        return lower == domain || lower.endsWith(".$domain")
+    }
+
+    private fun isSupportedUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return try {
+            val uri = Uri.parse(url)
+            if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            val host = uri.host
+            SUPPORTED_HOSTS.any { isHostMatch(host, it) }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun updateBridgeExposure(view: WebView?, index: Int, url: String?): Boolean {
+        val supported = isSupportedUrl(url)
+        if (index == currentTab) {
+            currentPageSupported = supported
+        }
+        if (view != null) {
+            if (supported) {
+                pages[index].bridge?.let { view.addJavascriptInterface(it, "NativeStockfish") }
+            } else {
+                view.removeJavascriptInterface("NativeStockfish")
+            }
+        }
+        return supported
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(index: Int): WebView = WebView(this).apply {
-        setBackgroundColor(Color.parseColor("#0E0E10"))
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.setSupportZoom(false)
-        settings.builtInZoomControls = false
-        settings.displayZoomControls = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        settings.userAgentString = settings.userAgentString.replace("; wv", "")
-        addJavascriptInterface(StockfishBridge(index), "NativeStockfish")
+    private fun createWebView(index: Int): WebView {
+        val page = pages[index]
+        val bridge = StockfishBridge(index)
+        page.bridge = bridge
 
-        // True race-free document_start script for TakeTakeTake WebGL preserveDrawingBuffer
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            val glStartPatch = """
-                (function() {
-                  if (window.__epWebGlPreserved) return;
-                  window.__epWebGlPreserved = true;
-                  const orig = HTMLCanvasElement.prototype.getContext;
-                  HTMLCanvasElement.prototype.getContext = function(type, attrs) {
-                    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
-                      const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
-                      return orig.call(this, type, merged);
+        return WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0E0E10"))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            currentPageSupported = isSupportedUrl(page.url)
+            addJavascriptInterface(bridge, "NativeStockfish")
+
+            // True race-free document_start script for TakeTakeTake WebGL preserveDrawingBuffer
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                try {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        this,
+                        GL_PRESERVE_PATCH,
+                        setOf("https://taketaketake.com", "https://*.taketaketake.com")
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "addDocumentStartJavaScript failed", e)
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (!request.url.scheme.equals("https", ignoreCase = true)) return true
+                    if (request.isForMainFrame && !isSupportedUrl(request.url.toString())) {
+                        if (index == currentTab) {
+                            currentPageSupported = false
+                        }
+                        view.removeJavascriptInterface("NativeStockfish")
+                        if (sfStarted.get()) {
+                            stopCurrentEngine()
+                        }
                     }
-                    return orig.apply(this, arguments);
-                  };
-                })();
-            """.trimIndent()
-            try {
-                WebViewCompat.addDocumentStartJavaScript(
-                    this,
-                    glStartPatch,
-                    setOf("https://taketaketake.com", "https://*.taketaketake.com")
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "addDocumentStartJavaScript fallback to onPageStarted", e)
-            }
-        }
+                    return false
+                }
 
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                return request.url.scheme != "https"
-            }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    val supported = updateBridgeExposure(view, index, url)
+                    if (!supported && sfStarted.get()) {
+                        stopCurrentEngine()
+                    }
+                }
 
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                if (url != null && url.contains("taketaketake.com", ignoreCase = true)) {
-                    // Force preserveDrawingBuffer: true on WebGL contexts so canvas brightness orientation probes
-                    // read actual rendered pieces instead of cleared 0/0 buffers.
-                    val glPatch = """
-                        (function() {
-                          if (window.__epWebGlPreserved) return;
-                          window.__epWebGlPreserved = true;
-                          const orig = HTMLCanvasElement.prototype.getContext;
-                          HTMLCanvasElement.prototype.getContext = function(type, attrs) {
-                            if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
-                              const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
-                              return orig.call(this, type, merged);
-                            }
-                            return orig.apply(this, arguments);
-                          };
-                        })();
-                    """.trimIndent()
-                    view?.evaluateJavascript(glPatch, null)
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    updateBridgeExposure(view, index, url)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (updateBridgeExposure(view, index, url)) {
+                        injectSidebar(view)
+                    }
                 }
             }
 
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (url != null && SUPPORTED_HOSTS.any { url.contains(it, ignoreCase = true) }) {
-                    injectSidebar(view)
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, value: Int) {
+                    if (index != currentTab) return
+                    this@MainActivity.progress.progress = value
+                    this@MainActivity.progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
                 }
             }
-        }
 
-        webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, value: Int) {
-                if (index != currentTab) return
-                this@MainActivity.progress.progress = value
-                this@MainActivity.progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
-            }
+            loadUrl(page.url)
         }
-
-        loadUrl(pages[index].url)
     }
 
     private fun showTab(index: Int) {
@@ -261,6 +310,10 @@ class MainActivity : AppCompatActivity() {
                 setColor(Color.parseColor(if (i == index) "#1C1C1E" else "#0E0E10"))
             }
         }
+
+        val activeUrl = web.url ?: target.url
+        currentPageSupported = isSupportedUrl(activeUrl)
+        updateBridgeExposure(web, index, activeUrl)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -290,6 +343,19 @@ class MainActivity : AppCompatActivity() {
     // Native Stockfish 19 Streaming Engine (Lazy-started & Shared)
     // =========================================================================
 
+    private fun notifyJsError(message: String, targetTab: Int = currentTab) {
+        if (isDestroyedFlag || targetTab !in pages.indices || targetTab != currentTab) return
+        val escaped = escapeForJs(message)
+        runOnUiThread {
+            if (!isDestroyedFlag && targetTab == currentTab) {
+                pages[targetTab].web?.evaluateJavascript(
+                    "window.onNativeSfError && window.onNativeSfError('$escaped');",
+                    null
+                )
+            }
+        }
+    }
+
     private fun ensureEngineStarted() {
         if (sfStarted.get() && sfProcess != null) return
         synchronized(sfLock) {
@@ -307,7 +373,7 @@ class MainActivity : AppCompatActivity() {
                 lastThreads = startupThreads
                 lastHash = 64
 
-                sendBatchLocked(
+                val ok = sendBatchLocked(
                     listOf(
                         "uci",
                         "setoption name Hash value 64",
@@ -317,44 +383,71 @@ class MainActivity : AppCompatActivity() {
                         "isready"
                     )
                 )
+                if (!ok) {
+                    throw IllegalStateException("Failed to initialize Stockfish UCI pipe")
+                }
 
                 Thread({
+                    var exitedUnexpectedly = false
                     try {
                         while (!isDestroyedFlag) {
-                            val line = sfReader?.readLine() ?: break
+                            val line = sfReader?.readLine()
+                            if (line == null) {
+                                exitedUnexpectedly = !isDestroyedFlag
+                                break
+                            }
 
                             if (line == "readyok") {
+                                var failedReqTab: Int? = null
                                 synchronized(sfLock) {
-                                    if (waitingForReady.get()) {
-                                        val cmds = pendingCommands
+                                    val optCmds = pendingOptionCmds.toList()
+                                    pendingOptionCmds.clear()
+                                    val queued = pendingCommands
+                                    if (waitingForReady.get() && queued != null) {
                                         val reqId = pendingRequestId
+                                        val tabForReq = pendingRequestTab
                                         pendingCommands = null
                                         waitingForReady.set(false)
-                                        if (cmds != null) {
-                                            activeRequestId.set(reqId)
-                                            sendBatchLocked(cmds)
+                                        activeRequest.set(ActiveRequest(reqId, tabForReq))
+                                        val filteredOpts = optCmds.filter { opt ->
+                                            queued.none { it.startsWith("${opt.substringBeforeLast(' ')} ") }
+                                        }
+                                        val allCmds = if (filteredOpts.isNotEmpty()) filteredOpts + queued else queued
+                                        if (!sendBatchLocked(allCmds)) {
+                                            activeRequest.set(null)
+                                            failedReqTab = tabForReq
+                                        }
+                                    } else {
+                                        waitingForReady.set(false)
+                                        if (optCmds.isNotEmpty()) {
+                                            sendBatchLocked(optCmds)
                                         }
                                     }
+                                }
+                                if (failedReqTab != null) {
+                                    notifyJsError("Stockfish 19 pipe closed while starting search", failedReqTab!!)
                                 }
                                 continue
                             }
 
-                            val reqId = activeRequestId.get()
                             if (waitingForReady.get() && (line.startsWith("info") || line.startsWith("bestmove"))) {
                                 continue
                             }
-                            if (reqId == 0 && (line.startsWith("info") || line.startsWith("bestmove"))) {
+
+                            val req = activeRequest.get()
+                            if (req == null || req.id == 0) {
+                                if (line.startsWith("info") || line.startsWith("bestmove")) continue
                                 continue
                             }
 
-                            val targetTab = activeTabForRequest
+                            val targetTab = req.tabIndex
                             if (targetTab != currentTab) continue
 
                             val escaped = escapeForJs(line)
                             runOnUiThread {
                                 if (!isDestroyedFlag && targetTab == currentTab) {
                                     pages[targetTab].web?.evaluateJavascript(
-                                        "window.onNativeSfLine && window.onNativeSfLine('$escaped', $reqId);",
+                                        "window.onNativeSfLine && window.onNativeSfLine('$escaped', ${req.id});",
                                         null
                                     )
                                 }
@@ -362,15 +455,44 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (e: Exception) {
                         if (!isDestroyedFlag) {
+                            exitedUnexpectedly = true
                             Log.e(TAG, "Stockfish reader thread stopped", e)
                         }
                     } finally {
-                        sfStarted.set(false)
+                        var shouldNotify = false
+                        var notifyTab = currentTab
+                        synchronized(sfLock) {
+                            if (sfProcess === proc) {
+                                shouldNotify = exitedUnexpectedly && !isDestroyedFlag &&
+                                    (activeRequest.get() != null || waitingForReady.get())
+                                notifyTab = activeRequest.get()?.tabIndex ?: currentTab
+                                activeRequest.set(null)
+                                waitingForReady.set(false)
+                                pendingCommands = null
+                                try { sfWriter?.close() } catch (_: Exception) {}
+                                try { sfReader?.close() } catch (_: Exception) {}
+                                try { proc.destroy() } catch (_: Exception) {}
+                                sfWriter = null
+                                sfReader = null
+                                sfProcess = null
+                                sfStarted.set(false)
+                            }
+                        }
+                        if (shouldNotify) {
+                            notifyJsError("Stockfish 19 engine stopped unexpectedly", notifyTab)
+                        }
                     }
                 }, "StockfishReader").start()
             } catch (e: Exception) {
                 sfStarted.set(false)
+                try { sfWriter?.close() } catch (_: Exception) {}
+                try { sfReader?.close() } catch (_: Exception) {}
+                try { sfProcess?.destroy() } catch (_: Exception) {}
+                sfWriter = null
+                sfReader = null
+                sfProcess = null
                 Log.e(TAG, "Failed to start native Stockfish 19 binary", e)
+                notifyJsError("Failed to start native Stockfish 19 engine")
             }
         }
     }
@@ -382,6 +504,7 @@ class MainActivity : AppCompatActivity() {
         lastLimitStrength = null
         lastElo = -1
         lastSkillLevel = -1
+        pendingOptionCmds.clear()
     }
 
     private fun escapeForJs(input: String): String =
@@ -391,26 +514,17 @@ class MainActivity : AppCompatActivity() {
             .replace("\r", "")
             .replace("\n", "\\n")
 
-    private fun sendBatchLocked(cmds: List<String>) {
-        try {
-            val writer = sfWriter ?: return
+    private fun sendBatchLocked(cmds: List<String>): Boolean {
+        return try {
+            val writer = sfWriter ?: return false
             for (cmd in cmds) {
                 writer.write("$cmd\n")
             }
             writer.flush()
+            true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send UCI batch", e)
-        }
-    }
-
-    private fun sendUci(cmd: String) {
-        synchronized(sfLock) {
-            try {
-                sfWriter?.write("$cmd\n")
-                sfWriter?.flush()
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to send UCI command: $cmd", e)
-            }
+            false
         }
     }
 
@@ -418,12 +532,22 @@ class MainActivity : AppCompatActivity() {
         latestRequestId.incrementAndGet()
         synchronized(sfLock) {
             pendingCommands = null
-            activeRequestId.set(0)
+            activeRequest.set(null)
             waitingForReady.set(false)
             try {
                 sfWriter?.write("stop\n")
                 sfWriter?.flush()
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun clampOptionValue(name: String, rawValue: String): Int? {
+        val parsed = rawValue.trim().toIntOrNull() ?: return null
+        return when (name) {
+            "Threads" -> parsed.coerceIn(1, 8)
+            "Hash" -> parsed.coerceIn(16, 512)
+            "MultiPV" -> parsed.coerceIn(1, 6)
+            else -> null
         }
     }
 
@@ -437,9 +561,9 @@ class MainActivity : AppCompatActivity() {
         isMaxElo: Boolean
     ): List<String> {
         val safeDepth = depth.coerceIn(1, 30)
-        val safeMultiPv = multiPv.coerceIn(1, 4)
-        val safeThreads = threads.coerceIn(1, 4)
-        val safeHash = hashMb.coerceIn(16, 256)
+        val safeMultiPv = multiPv.coerceIn(1, 6)
+        val safeThreads = threads.coerceIn(1, 8)
+        val safeHash = hashMb.coerceIn(16, 512)
         val safeElo = elo.coerceIn(800, 3200)
 
         val maxTime = when {
@@ -513,19 +637,38 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setOption(name: String, value: String) {
+            if (tabIndex != currentTab || !currentPageSupported) return
             val cleanName = name.trim()
             val cleanValue = value.trim()
-            if (cleanName.contains('\n') || cleanValue.contains('\n')) return
-            if (cleanName !in setOf("Threads", "Hash", "MultiPV")) return
+            if (cleanName.contains('\n') || cleanValue.contains('\n') || cleanName.contains('\r') || cleanValue.contains('\r')) return
+            if (cleanName !in ALLOWED_ENGINE_OPTIONS) return
+            val clamped = clampOptionValue(cleanName, cleanValue) ?: return
             ensureEngineStarted()
+            val conflictPrefix = "setoption name $cleanName value "
             synchronized(sfLock) {
+                var changed = false
                 when (cleanName) {
-                    "Threads" -> lastThreads = cleanValue.toIntOrNull()?.coerceIn(1, 4) ?: lastThreads
-                    "Hash" -> lastHash = cleanValue.toIntOrNull()?.coerceIn(16, 256) ?: lastHash
-                    "MultiPV" -> lastMultiPv = cleanValue.toIntOrNull()?.coerceIn(1, 4) ?: lastMultiPv
+                    "Threads" -> if (lastThreads != clamped) { lastThreads = clamped; changed = true }
+                    "Hash" -> if (lastHash != clamped) { lastHash = clamped; changed = true }
+                    "MultiPV" -> if (lastMultiPv != clamped) { lastMultiPv = clamped; changed = true }
+                }
+                if (changed) {
+                    pendingOptionCmds.removeAll { it.startsWith(conflictPrefix) }
+                    pendingOptionCmds.add("$conflictPrefix$clamped")
+                    pendingCommands = pendingCommands?.filterNot { it.startsWith(conflictPrefix) }
+                    if (activeRequest.get() == null && !waitingForReady.get() && pendingCommands == null) {
+                        waitingForReady.set(true)
+                        try {
+                            sfWriter?.write("isready\n")
+                            sfWriter?.flush()
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to queue Stockfish option update", e)
+                            waitingForReady.set(false)
+                            notifyJsError("Failed to update Stockfish option")
+                        }
+                    }
                 }
             }
-            sendUci("setoption name $cleanName value $cleanValue")
         }
 
         @JavascriptInterface
@@ -538,34 +681,50 @@ class MainActivity : AppCompatActivity() {
             hashMb: Int,
             isMaxElo: Boolean
         ): Int {
-            if (tabIndex != currentTab) return -1
+            if (tabIndex != currentTab || !currentPageSupported) return -1
             if (fen.isBlank() || fen.contains('\n') || fen.contains('\r')) return -1
             ensureEngineStarted()
+            if (!sfStarted.get()) return -1
             val reqId = latestRequestId.incrementAndGet()
+            var queueFailed = false
             synchronized(sfLock) {
-                activeTabForRequest = tabIndex
                 val cmds = buildSearchCommands(fen, elo, depth, multiPv, threads, hashMb, isMaxElo)
                 pendingCommands = cmds
                 pendingRequestId = reqId
-                activeRequestId.set(0)
+                pendingRequestTab = tabIndex
+                activeRequest.set(null)
                 waitingForReady.set(true)
                 try {
-                    sfWriter?.write("stop\n")
-                    sfWriter?.write("isready\n")
-                    sfWriter?.flush()
+                    val writer = sfWriter ?: throw IllegalStateException("Stockfish writer unavailable")
+                    writer.write("stop\n")
+                    writer.write("isready\n")
+                    writer.flush()
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to queue Stockfish analysis", e)
                     waitingForReady.set(false)
                     pendingCommands = null
+                    queueFailed = true
                 }
+            }
+            if (queueFailed) {
+                notifyJsError("Failed to queue Stockfish 19 analysis", tabIndex)
+                return -1
             }
             return reqId
         }
 
         @JavascriptInterface
         fun stop() {
-            if (tabIndex != currentTab) return
+            if (tabIndex != currentTab || !currentPageSupported) return
             stopCurrentEngine()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val web = pages.getOrNull(currentTab)?.web
+        if (web != null && currentPageSupported) {
+            web.evaluateJavascript("window.__epOnResume && window.__epOnResume();", null)
         }
     }
 
@@ -578,10 +737,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isDestroyedFlag = true
-        if (sfStarted.get()) {
-            sendUci("quit")
-        }
         synchronized(sfLock) {
+            try {
+                sfWriter?.write("quit\n")
+                sfWriter?.flush()
+            } catch (_: Exception) {}
             try { sfWriter?.close() } catch (_: Exception) {}
             try { sfReader?.close() } catch (_: Exception) {}
             try { sfProcess?.destroy() } catch (_: Exception) {}
@@ -589,8 +749,20 @@ class MainActivity : AppCompatActivity() {
             sfReader = null
             sfProcess = null
             sfStarted.set(false)
+            activeRequest.set(null)
+            pendingCommands = null
+            waitingForReady.set(false)
         }
-        pages.forEach { it.web?.destroy() }
+        pages.forEach { page ->
+            page.web?.let { web ->
+                web.stopLoading()
+                web.removeJavascriptInterface("NativeStockfish")
+                content.removeView(web)
+                web.destroy()
+            }
+            page.web = null
+            page.bridge = null
+        }
         super.onDestroy()
     }
 }

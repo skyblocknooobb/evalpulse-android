@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EvalPulse Chess Overlay",
-  "version": "3.9.7",
+  "version": "4.0.0",
   "description": "Free, open-source, offline-first Stockfish chess analysis overlay for Chess.com, Lichess, and TakeTakeTake.",
   "permissions": [
     "activeTab",
@@ -57,7 +57,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "evalpulse@skyblocknooobb.local",
-      "strict_min_version": "109.0"
+      "strict_min_version": "128.0"
     }
   }
 }

@@ -129,11 +129,23 @@
     } catch {}
   }
 
+  function matchSupportedSite(rawUrl) {
+    if (!rawUrl) return null;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return null;
+      const host = (parsed.hostname || '').toLowerCase();
+      return SUPPORTED.find(s => host === s || host.endsWith('.' + s)) || null;
+    } catch {
+      return null;
+    }
+  }
+
   queryActiveTab(tabs => {
     const tab = tabs && tabs[0];
     activeTabId = tab && tab.id ? tab.id : null;
     const url = (tab && tab.url) || '';
-    const hit = SUPPORTED.find(s => url.includes(s));
+    const hit = matchSupportedSite(url);
     if (hit) {
       activeSite = hit;
       siteLbl.textContent = `Active: ${hit}`;

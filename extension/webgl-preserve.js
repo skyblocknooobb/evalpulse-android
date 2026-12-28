@@ -9,6 +9,7 @@
 
   HTMLCanvasElement.prototype.getContext = function (type, attrs) {
     if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+      this.__epIsWebGL = true;
       const merged = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
       return orig.call(this, type, merged);
     }

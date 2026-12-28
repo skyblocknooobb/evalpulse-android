@@ -790,7 +790,7 @@
   }
 
   function applySanMove(stateObj, rawSan) {
-    const san = String(rawSan || '').trim().replace(/[+#?!]+$/g, '');
+    const san = String(rawSan || '').replace(/\be\.p\./gi, '').trim().replace(/[+#?!]+$/g, '');
     if (!san) return false;
     const { grid, side, castling, epSquare } = stateObj;
     const opp = side === 'w' ? 'b' : 'w';
@@ -803,6 +803,10 @@
       if (grid[row][4] !== (side === 'w' ? 'K' : 'k')) return false;
       if (grid[row][0] !== (side === 'w' ? 'R' : 'r')) return false;
       if (grid[row][1] || grid[row][2] || grid[row][3]) return false;
+      // Cannot castle out of check, through check (d1/d8), or into check (c1/c8); b1/b8 attacked is allowed
+      if (isSquareAttacked(grid, row, 4, opp) ||
+          isSquareAttacked(grid, row, 3, opp) ||
+          isSquareAttacked(grid, row, 2, opp)) return false;
       grid[row][4] = null; grid[row][0] = null;
       grid[row][2] = side === 'w' ? 'K' : 'k';
       grid[row][3] = side === 'w' ? 'R' : 'r';
@@ -821,6 +825,10 @@
       if (grid[row][4] !== (side === 'w' ? 'K' : 'k')) return false;
       if (grid[row][7] !== (side === 'w' ? 'R' : 'r')) return false;
       if (grid[row][5] || grid[row][6]) return false;
+      // Cannot castle out of check, through check (f1/f8), or into check (g1/g8)
+      if (isSquareAttacked(grid, row, 4, opp) ||
+          isSquareAttacked(grid, row, 5, opp) ||
+          isSquareAttacked(grid, row, 6, opp)) return false;
       grid[row][4] = null; grid[row][7] = null;
       grid[row][6] = side === 'w' ? 'K' : 'k';
       grid[row][5] = side === 'w' ? 'R' : 'r';
@@ -894,13 +902,25 @@
     return true;
   }
 
+  const FIGURINE_TO_SAN = {
+    '\u2654': 'K', '\u2655': 'Q', '\u2656': 'R', '\u2657': 'B', '\u2658': 'N',
+    '\u265A': 'K', '\u265B': 'Q', '\u265C': 'R', '\u265D': 'B', '\u265E': 'N'
+  };
+
   function parseMoveListText(text) {
     if (typeof text !== 'string') return [];
-    const cleaned = text.replace(/\s+/g, ' ').trim();
+    const cleaned = text
+      .replace(/[\u2654-\u265E]/g, ch => FIGURINE_TO_SAN[ch] || ch)
+      .replace(/\be\.p\./gi, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/(\d+)\.{3}(?=\S)/g, '$1... ')
+      .replace(/(\d+)\.(?!\.)(?=[A-Za-z0-9])/g, '$1. ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!cleaned) return [];
 
-    // Prefer starting from the first "1 " or "1." move marker so surrounding UI labels are ignored
-    const startMatch = cleaned.match(/(?:^|\s)1\.?\s+(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/);
+    // Prefer starting from the first "1 " / "1. " / "1... " move marker so surrounding UI labels are ignored
+    const startMatch = cleaned.match(/(?:^|\s)1(?:\.\s+|\.\.\.\s+)(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])/);
     const slice = startMatch ? cleaned.slice(startMatch.index).trim() : cleaned;
 
     const tokenRe = /^(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#?!]*$/;
@@ -1461,47 +1481,53 @@
     ["d4 d5 Bf4 c5 e3 Nc6 c3 Nf6 Nd2 Qb6", "London System \u00b7 Qb6"]
   ];
 
+  let OPENING_BOOK_BUILT = false;
   const OPENING_MAP = new Map(OPENING_BOOK);
   const OPENING_NEXT_MAP = new Map();
   const OPENING_POS_MAP = new Map();
   const OPENING_POS_NEXT_MAP = new Map();
-  for (let i = 0; i < OPENING_BOOK.length; i++) {
-    const lineName = OPENING_BOOK[i][1];
-    const toks = String(OPENING_BOOK[i][0] || '').trim().split(/\s+/).map(normalizeSanToken).filter(Boolean);
-    for (let j = 0; j < toks.length - 1; j++) {
-      const pref = toks.slice(0, j + 1).join(' ');
-      const nxt = toks[j + 1];
-      let bucket = OPENING_NEXT_MAP.get(pref);
-      if (!bucket) {
-        bucket = Object.create(null);
-        OPENING_NEXT_MAP.set(pref, bucket);
+
+  function ensureOpeningBookBuilt() {
+    if (OPENING_BOOK_BUILT) return;
+    OPENING_BOOK_BUILT = true;
+    for (let i = 0; i < OPENING_BOOK.length; i++) {
+      const lineName = OPENING_BOOK[i][1];
+      const toks = String(OPENING_BOOK[i][0] || '').trim().split(/\s+/).map(normalizeSanToken).filter(Boolean);
+      for (let j = 0; j < toks.length - 1; j++) {
+        const pref = toks.slice(0, j + 1).join(' ');
+        const nxt = toks[j + 1];
+        let bucket = OPENING_NEXT_MAP.get(pref);
+        if (!bucket) {
+          bucket = Object.create(null);
+          OPENING_NEXT_MAP.set(pref, bucket);
+        }
+        bucket[nxt] = (bucket[nxt] || 0) + 1;
       }
-      bucket[nxt] = (bucket[nxt] || 0) + 1;
-    }
-    const st = {
-      grid: createStartGrid(),
-      side: 'w',
-      castling: { K: true, Q: true, k: true, q: true },
-      epSquare: null,
-      halfMoveClock: 0,
-      fullMoveNumber: 1,
-      plyCount: 0
-    };
-    for (let j = 0; j < toks.length; j++) {
-      const mv = toks[j];
-      const posKeyBefore = `${gridToPlacement(st.grid)} ${st.side}`;
-      const ok = applySanMove(st, mv);
-      if (!ok) break;
-      let pBucket = OPENING_POS_NEXT_MAP.get(posKeyBefore);
-      if (!pBucket) {
-        pBucket = Object.create(null);
-        OPENING_POS_NEXT_MAP.set(posKeyBefore, pBucket);
-      }
-      pBucket[mv] = (pBucket[mv] || 0) + 1;
-      if (j === toks.length - 1) {
-        const endKey = `${gridToPlacement(st.grid)} ${st.side}`;
-        if (!OPENING_POS_MAP.has(endKey)) {
-          OPENING_POS_MAP.set(endKey, lineName);
+      const st = {
+        grid: createStartGrid(),
+        side: 'w',
+        castling: { K: true, Q: true, k: true, q: true },
+        epSquare: '-',
+        halfMoveClock: 0,
+        fullMoveNumber: 1,
+        plyCount: 0
+      };
+      for (let j = 0; j < toks.length; j++) {
+        const mv = toks[j];
+        const posKeyBefore = `${gridToPlacement(st.grid)} ${st.side}`;
+        const ok = applySanMove(st, mv);
+        if (!ok) break;
+        let pBucket = OPENING_POS_NEXT_MAP.get(posKeyBefore);
+        if (!pBucket) {
+          pBucket = Object.create(null);
+          OPENING_POS_NEXT_MAP.set(posKeyBefore, pBucket);
+        }
+        pBucket[mv] = (pBucket[mv] || 0) + 1;
+        if (j === toks.length - 1) {
+          const endKey = `${gridToPlacement(st.grid)} ${st.side}`;
+          if (!OPENING_POS_MAP.has(endKey)) {
+            OPENING_POS_MAP.set(endKey, lineName);
+          }
         }
       }
     }
@@ -1513,21 +1539,28 @@
 
   function detectOpeningName(moves) {
     if (!Array.isArray(moves) || moves.length === 0) return null;
+    ensureOpeningBookBuilt();
     const clean = moves.slice(0, 16).map(normalizeSanToken).filter(Boolean);
+    if (!clean.length) return null;
     let best = null;
+    let bestPly = 0;
     let key = '';
     for (let i = 0; i < clean.length; i++) {
       key = i === 0 ? clean[i] : `${key} ${clean[i]}`;
       const match = OPENING_MAP.get(key);
-      if (match) best = match;
+      if (match) {
+        best = match;
+        bestPly = i + 1;
+      }
     }
-    if (best) return best;
+    if (bestPly === clean.length && best) return best;
     const replayed = replaySanMoves(clean);
-    if (replayed && replayed.grid) {
+    if (replayed && replayed.grid && replayed.plyCount > bestPly) {
       const posKey = `${gridToPlacement(replayed.grid)} ${replayed.side}`;
-      return OPENING_POS_MAP.get(posKey) || null;
+      const posMatch = OPENING_POS_MAP.get(posKey);
+      if (posMatch) return posMatch;
     }
-    return null;
+    return best;
   }
 
 
@@ -1550,35 +1583,67 @@
 
   /**
    * Look up the next expected book move(s) and a short theory continuation
-   * from the offline OPENING_BOOK for the current game prefix (first ~12 plies).
+   * from the offline OPENING_BOOK for the current game prefix (first ~16 plies).
    */
   function getOpeningBookMoves(moves, maxSuggestions = 3) {
     if (!Array.isArray(moves) || moves.length === 0 || moves.length >= 16) return { nextMoves: [], line: '' };
+    ensureOpeningBookBuilt();
     const clean = moves.slice(0, 16).map(normalizeSanToken).filter(Boolean);
     if (!clean.length) return { nextMoves: [], line: '' };
     const key = clean.join(' ');
-    let bucket = OPENING_NEXT_MAP.get(key);
-    if (!bucket) {
+    const prefixBucket = OPENING_NEXT_MAP.get(key) || null;
+    let st = null;
+    let walkPosKey = null;
+    let posBucket = null;
+    if (!prefixBucket || clean.length >= 2) {
       const replayed = replaySanMoves(clean);
-      if (replayed && replayed.grid) {
-        bucket = OPENING_POS_NEXT_MAP.get(`${gridToPlacement(replayed.grid)} ${replayed.side}`) || null;
+      if (replayed && replayed.grid && replayed.plyCount === clean.length) {
+        walkPosKey = `${gridToPlacement(replayed.grid)} ${replayed.side}`;
+        posBucket = OPENING_POS_NEXT_MAP.get(walkPosKey) || null;
+        st = {
+          grid: replayed.grid,
+          side: replayed.side,
+          castling: replayed.castling,
+          epSquare: replayed.epSquare,
+          halfMoveClock: replayed.halfMoveClock,
+          fullMoveNumber: replayed.fullMoveNumber
+        };
       }
     }
-    if (!bucket) return { nextMoves: [], line: '' };
+    if (!prefixBucket && !posBucket) return { nextMoves: [], line: '' };
 
-    const nextMoves = Object.keys(bucket)
-      .sort((a, b) => bucket[b] - bucket[a] || a.localeCompare(b))
+    const merged = Object.create(null);
+    if (prefixBucket) {
+      for (const mv of Object.keys(prefixBucket)) {
+        merged[mv] = (merged[mv] || 0) + prefixBucket[mv] * 2;
+      }
+    }
+    if (posBucket) {
+      for (const mv of Object.keys(posBucket)) {
+        merged[mv] = (merged[mv] || 0) + posBucket[mv];
+      }
+    }
+
+    const nextMoves = Object.keys(merged)
+      .sort((a, b) => merged[b] - merged[a] || a.localeCompare(b))
       .slice(0, Math.max(1, maxSuggestions));
 
     const chain = [];
     let walkKey = key;
     for (let step = 0; step < 4; step++) {
-      const b = OPENING_NEXT_MAP.get(walkKey);
+      const b = OPENING_NEXT_MAP.get(walkKey) || (walkPosKey ? OPENING_POS_NEXT_MAP.get(walkPosKey) : null);
       if (!b) break;
       const bestNext = Object.keys(b).sort((a, c) => b[c] - b[a] || a.localeCompare(c))[0];
       if (!bestNext) break;
       chain.push(bestNext);
       walkKey = `${walkKey} ${bestNext}`;
+      if (st && walkPosKey) {
+        if (applySanMove(st, bestNext)) {
+          walkPosKey = `${gridToPlacement(st.grid)} ${st.side}`;
+        } else {
+          walkPosKey = null;
+        }
+      }
     }
     return { nextMoves, line: chain.join(' → ') };
   }
@@ -1603,7 +1668,32 @@
       const base = isCap ? `${FILE_CHARS[ff]}x${toSq}` : toSq;
       return p.isPromotion ? `${base}=${p.promo.toUpperCase()}` : base;
     }
-    return `${pl.toUpperCase()}${isCap ? 'x' : ''}${toSq}`;
+    let disambig = '';
+    if (pl !== 'k') {
+      const side = piece === piece.toUpperCase() ? 'w' : 'b';
+      const others = [];
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          if (r === fr && f === ff) continue;
+          if (grid[r][f] !== piece) continue;
+          if (!canPieceReach(grid, r, f, tr, tf, piece, '-')) continue;
+          const test = cloneGrid(grid);
+          test[tr][tf] = piece;
+          test[r][f] = null;
+          if (!isKingInCheck(test, side)) {
+            others.push({ r, f });
+          }
+        }
+      }
+      if (others.length > 0) {
+        const sameFile = others.some(o => o.f === ff);
+        const sameRank = others.some(o => o.r === fr);
+        if (!sameFile) disambig = FILE_CHARS[ff];
+        else if (!sameRank) disambig = String(8 - fr);
+        else disambig = FILE_CHARS[ff] + String(8 - fr);
+      }
+    }
+    return `${pl.toUpperCase()}${disambig}${isCap ? 'x' : ''}${toSq}`;
   }
 
   function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28, style = 'best', openingName = '') {
@@ -1621,19 +1711,8 @@
       const simple = uciToSimpleSan(grid, c.move);
       if (!simple) continue;
       const normSimple = normalizeSanToken(simple);
-      let matchedSan = '';
-      if (cleanBook.has(normSimple)) {
-        matchedSan = normSimple;
-      } else {
-        for (const bk of cleanBook) {
-          const strippedBk = bk.replace(/^([KQRBN])[a-h1-8](x?[a-h][1-8])/, '$1$2');
-          if (strippedBk === normSimple) {
-            matchedSan = bk;
-            break;
-          }
-        }
-      }
-      if (!matchedSan) continue;
+      if (!cleanBook.has(normSimple)) continue;
+      const matchedSan = normSimple;
       const affinity = getOpeningAffinityScore(style, openingName, matchedSan);
       const score = c.cp + affinity * 12;
       if (!bestPick || score > bestScore) {
@@ -1714,10 +1793,6 @@
     return Number((0.85 - t * (0.85 - 0.28)).toFixed(2));
   }
 
-
-  function cloneGrid(grid) {
-    return grid.map(row => row.slice());
-  }
 
   function applyUciToGrid(grid, uci) {
     const p = parseUciMove(uci);
@@ -1984,7 +2059,7 @@
   }
 
   const api = {
-    VERSION: '3.9.7',
+    VERSION: '4.0.0',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

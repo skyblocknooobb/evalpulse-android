@@ -1,20 +1,26 @@
 (function() {
   'use strict';
 
-  if (window.__epV397Injected) return;
+  if (window.__epV400Injected) return;
   const Core = window.EvalPulseCore;
   if (!Core) return;
-  window.__epV397Injected = true;
+  window.__epV400Injected = true;
 
   // =========================================================================
   // Platform Detection & Multi-Site Board Adapters
   // =========================================================================
   const HOST = (window.location.hostname || '').toLowerCase();
 
+  function hostMatches(host, domain) {
+    const h = String(host || '').toLowerCase();
+    const d = String(domain || '').toLowerCase();
+    return Boolean(h && d && (h === d || h.endsWith('.' + d)));
+  }
+
   function detectSite() {
-    if (HOST.includes('chess.com')) return 'chess.com';
-    if (HOST.includes('lichess.org')) return 'lichess.org';
-    if (HOST.includes('taketaketake.com')) return 'taketaketake.com';
+    if (hostMatches(HOST, 'chess.com')) return 'chess.com';
+    if (hostMatches(HOST, 'lichess.org')) return 'lichess.org';
+    if (hostMatches(HOST, 'taketaketake.com')) return 'taketaketake.com';
     return 'generic';
   }
 
@@ -38,6 +44,7 @@
   }
 
   const IS_EXT_SHIM = Boolean(window.NativeStockfish && window.NativeStockfish.__isExtensionShim);
+  const ENGINE_LABEL = IS_EXT_SHIM ? 'Stockfish 16 WASM' : 'Stockfish 19';
   const rawCfg = loadRawConfig();
   if (IS_EXT_SHIM) {
     if (rawCfg.depth === undefined) rawCfg.depth = 18;
@@ -59,7 +66,7 @@
   let pvCandidates = {};
   let predictedReply = null;
   let lastThreatMove = null;
-  let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
+  let activeArrows = { primary: null, engineTop: null, threat: null, flipped: false, forcedMateSteps: null, maxBest: null, premoveMove: null, forcedMateStartNum: 2 };
   let currentRequestId = 0;
   let lastLiveRenderTs = 0;
   let lastDepth = 0;
@@ -70,7 +77,7 @@
   let cachedBoard = null;
   let cachedMoveListEl = null;
   let manualFlipOverride = null;
-  let manualFlipGameKey = '';
+  let manualFlipGameKey = null;
   let lastOpeningName = '';
   let lastOpeningStyle = '';
   let lastOpeningBookHint = '';
@@ -80,15 +87,16 @@
 
   function getActiveManualFlip() {
     if (manualFlipOverride === null) return null;
-    if (manualFlipGameKey && window.location.pathname !== manualFlipGameKey) {
+    if (manualFlipGameKey !== null && window.location.pathname !== manualFlipGameKey) {
       manualFlipOverride = null;
-      manualFlipGameKey = '';
+      manualFlipGameKey = null;
       autoDetectedTttFlip = null;
-    lastMoveListRaw = '';
-    lastParsedMoves = [];
-    lastOpeningName = '';
-    lastOpeningStyle = '';
-    lastOpeningBookHint = '';
+      lastMoveListRaw = '';
+      lastParsedMoves = [];
+      lastOpeningName = '';
+      lastOpeningStyle = '';
+      lastOpeningBookHint = '';
+      lastOpeningNextMoves = [];
       return null;
     }
     return manualFlipOverride;
@@ -189,6 +197,39 @@
     return settings.isMaxElo ? 3200 : settings.elo;
   }
 
+  let searchWatchdogTimer = null;
+  let watchdogRetries = 0;
+
+  function clearSearchWatchdog() {
+    if (searchWatchdogTimer !== null) {
+      clearTimeout(searchWatchdogTimer);
+      searchWatchdogTimer = null;
+    }
+  }
+
+  function armSearchWatchdog(timeoutMs = 15000) {
+    clearSearchWatchdog();
+    searchWatchdogTimer = setTimeout(() => {
+      searchWatchdogTimer = null;
+      if (!running || !searching) return;
+      setSearchingState(false);
+      maxPassRequestId = 0;
+      premovePassRequestId = 0;
+      if (watchdogRetries < 1) {
+        watchdogRetries++;
+        showToast('Engine timed out — retrying…');
+        const rs = $('ep-rs');
+        if (rs) rs.textContent = 'Engine timed out — retrying…';
+        syncBoardState(true);
+      } else {
+        watchdogRetries = 0;
+        showToast('Engine search timed out.');
+        const rs = $('ep-rs');
+        if (rs) rs.textContent = 'Engine search timed out. Tap Stop/Start to retry.';
+      }
+    }, timeoutMs);
+  }
+
   function nativeAnalyze(fen) {
     setSearchingState(true);
     const isOppTurn = (typeof currentSide !== 'undefined' && typeof playerColor !== 'undefined' && currentSide !== playerColor);
@@ -210,22 +251,28 @@
         );
         if (typeof ret === 'number' && ret > 0) {
           currentRequestId = ret;
+          armSearchWatchdog(15000);
         } else if (IS_EXT_SHIM) {
+          clearSearchWatchdog();
           const wErr = (window.NativeStockfish.getError && window.NativeStockfish.getError()) || 'WASM worker failed to start (check stockfish/stockfish.js)';
           setSearchingState(false);
           $('ep-rs').textContent = wErr;
           showToast(wErr);
         } else {
+          clearSearchWatchdog();
           currentRequestId++;
         }
         return currentRequestId;
       }
     } catch {}
+    clearSearchWatchdog();
     currentRequestId++;
     return currentRequestId;
   }
 
   function nativeStop() {
+    clearSearchWatchdog();
+    watchdogRetries = 0;
     setSearchingState(false);
     currentRequestId++;
     try {
@@ -533,13 +580,24 @@
       if (cachedBoard && cachedBoard.isConnected) return cachedBoard;
       cachedBoard = null;
 
-      // Prefer TakeTakeTake's square canvas wrapper (matches exact 328x328 canvas geometry)
+      // Prefer TakeTakeTake's square board canvas wrapper (prefers largest visible WebGL/square canvas >= 150x150)
+      let bestCanvas = null;
+      let bestArea = 0;
       for (const c of document.querySelectorAll('canvas')) {
+        if (c.id && c.id.startsWith('ep-')) continue;
         const r = c.getBoundingClientRect();
         if (r.width >= 150 && r.height >= 150 && Math.abs(r.width - r.height) < 24) {
-          cachedBoard = c.parentElement || c;
-          return cachedBoard;
+          const score = r.width * r.height + (c.__epIsWebGL ? 1e6 : 0);
+          if (score > bestArea) {
+            bestArea = score;
+            bestCanvas = c;
+          }
         }
+      }
+      if (bestCanvas) {
+        const parent = bestCanvas.parentElement;
+        cachedBoard = (parent && parent.children && parent.children.length <= 4) ? parent : bestCanvas;
+        return cachedBoard;
       }
       const fallback = queryBoardInRoot(document);
       if (fallback) cachedBoard = fallback;
@@ -599,8 +657,8 @@
         } catch (e) {
           errMsg = String(e && e.message || e);
         }
-        // Method B: Direct 2D canvas readback fallback
-        if (topAvg === null || Math.abs(botAvg - topAvg) < 1) {
+        // Method B: Direct 2D canvas readback fallback (only on genuine 2D canvases, never on WebGL)
+        if ((topAvg === null || Math.abs(botAvg - topAvg) < 1) && !canvas.__epIsWebGL) {
           try {
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             const w = canvas.width;
@@ -819,7 +877,7 @@
   } catch (_) {}
 
   const css = document.createElement('style');
-  css.id = 'ep-v391-style';
+  css.id = 'ep-v400-style';
   css.textContent = `
     .ep-root, .ep-root * {
       box-sizing: border-box;
@@ -1982,7 +2040,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v3.9.7</span>
+          <span class="ep-ver">v4.0.0</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2256,17 +2314,17 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v3.9.7</div>
+          <div class="ep-about-sec">EvalPulse v4.0.0</div>
           <div class="ep-rs" style="margin-bottom:6px;">
-            Unified Stockfish 19 sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
+            Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
 
           <div class="ep-about-sec">Engine Settings Guide</div>
           <ul class="ep-about-list">
             <li><b>Elo (800–3200):</b> Caps Stockfish's playing strength. Setting <b>3200</b> disables strength limiting (Max). Below 1320 uses Skill Level + node limits.</li>
             <li><b>Depth (1–30):</b> How many plies (half-moves) ahead Stockfish tries to search. Higher depth finds deeper tactics but takes longer. Mobile sweet spot: <b>12–16</b>.</li>
-            <li><b>Threads (1–4):</b> Number of CPU cores used. More threads search faster but use more battery and heat. Recommended: <b>2–4</b>.</li>
-            <li><b>Hash (16–256 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b>.</li>
+            <li><b>Threads (1–8):</b> Number of CPU cores used (locked to <b>1</b> on PC Extension WASM). More threads search faster but use more battery and heat. Recommended on Android: <b>2–4</b>.</li>
+            <li><b>Hash (16–512 MB):</b> Memory for Stockfish's transposition table so it remembers positions it already analyzed. Recommended: <b>64 MB</b> (Android) / <b>128 MB</b> (PC Extension).</li>
             <li><b>MultiPV (1–6):</b> How many top candidate moves are calculated at once. Set <b>1</b> for maximum speed, <b>3</b> for balanced variety, or <b>5–6</b> for stronger personality choice (slower on mobile).</li>
             <li><b>Depth 18+ &amp; 3200 Alt:</b> At <b>Depth 18+</b>, iterative deepening takes exponentially longer on mobile CPUs, so closely ranked moves can oscillate/flicker as each new ply finishes. Enabling <b>3200 Alt</b> also triggers a second sequential search pass (capped at Depth 16) after your active-Elo search completes. Recommended <b>Mobile (Android):</b> <b>Depth 12–16</b>, <b>Threads = 2</b>, <b>Hash = 64–128 MB</b>. Recommended <b>PC Extension (WASM):</b> <b>Depth 16–20</b>, <b>Threads = 1 (locked)</b>, <b>Hash = 128–256 MB</b>.</li>
           </ul>
@@ -2276,13 +2334,13 @@
             <li><b>Exact Range:</b> Rolls any whole integer inside your <b>Min–Max</b> Elo inputs (e.g. <code>1834</code>, <code>1932</code>), not just round hundreds.</li>
             <li><b>Your Turn Only:</b> Your rolled Elo stays locked during the opponent's turn and only rolls a new number when it becomes your turn again.</li>
             <li><b>Opponent Strength:</b> The opponent's turn always calculates at <b>3200 (Max)</b> so threat arrows and forced-mate replies use full Stockfish strength.</li>
-            <li><b>Engine Limit:</b> Stockfish 19's <code>UCI_Elo</code> accepts exact integers inside <b>1320–3190</b>. Below 1320, Stockfish clamps to 1320 while style selection continues scaling lower.</li>
+            <li><b>Engine Limit:</b> ${ENGINE_LABEL}'s <code>UCI_Elo</code> accepts exact integers inside <b>1320–3190</b>. Below 1320, Stockfish clamps to 1320 while style selection continues scaling lower.</li>
           </ul>
 
           <div class="ep-about-sec">Arrow Legend</div>
           <ul class="ep-about-list">
             <li><span class="ep-swatch" id="ep-sw-primary" style="background:${getArrowColors().primary};"></span><b>Primary:</b> Recommended move for selected style</li>
-            <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> Stockfish #1 line (Active Elo or 3200 Max) — hidden when identical to Primary</li>
+            <li><span class="ep-swatch" id="ep-sw-alt" style="background:${getArrowColors().alt};"></span><b>Alt #1:</b> ${ENGINE_LABEL} #1 line (Active Elo or 3200 Max) — hidden when identical to Primary</li>
             <li><span class="ep-swatch" id="ep-sw-threat" style="background:${getArrowColors().threat};"></span><b>Threat (dashed):</b> Opponent threat / reply</li>
             <li><span class="ep-swatch" id="ep-sw-mate" style="background:${getArrowColors().mate};"></span><b>Forced Mate (numbered dashed):</b> Strictly forced mate premove sequence (only when opponent has 1 legal reply)</li>
             <li><span class="ep-swatch" id="ep-sw-premove" style="background:${getArrowColors().premove};"></span><b>Premove Arrow (dashed P):</b> Opponent-turn-only expected reply to the opponent's predicted move (<b>3200 Best</b> or full <b>Active Elo / Personality</b> pass, toggleable in Engine tab — not guaranteed)</li>
@@ -2303,8 +2361,8 @@
       </div>
 
       <div class="ep-sb-ftr">
-        <span>${ADAPTER.name} · Stockfish 19</span>
-        <span>v3.9.7</span>
+        <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
+        <span>v4.0.0</span>
       </div>
     </aside>
   `;
@@ -2435,13 +2493,34 @@
     const matLbl = $('ep-mat-lbl');
     const matFill = $('ep-mat-fill');
     const fenEl = $('ep-fen-txt');
+    const openEl = $('ep-opening-txt');
+    const styleEl = $('ep-opening-style');
+    const bookEl = $('ep-opening-book');
+    if (!grid && !fen) {
+      lastMoveListRaw = '';
+      lastParsedMoves = [];
+      lastOpeningName = '';
+      lastOpeningStyle = '';
+      lastOpeningNextMoves = [];
+      lastOpeningBookHint = '';
+      if (turnEl) turnEl.textContent = '—';
+      if (moveEl) moveEl.textContent = '—';
+      if (orientEl) orientEl.textContent = '—';
+      if (fenEl) fenEl.textContent = 'No FEN yet';
+      if (openEl) openEl.textContent = '—';
+      if (styleEl) styleEl.textContent = '';
+      if (bookEl) bookEl.textContent = '';
+      if (matLbl) matLbl.textContent = 'Even';
+      if (matFill) {
+        matFill.style.width = '50%';
+        matFill.style.background = '#8E8E93';
+      }
+      return;
+    }
     if (turnEl) turnEl.textContent = grid ? (currentSide === 'w' ? 'White' : 'Black') : '—';
     if (moveEl) moveEl.textContent = grid ? `#${fenState.fullMoveNumber}` : '—';
     if (orientEl) orientEl.textContent = grid ? (playerColor === 'w' ? 'White' : 'Black') : '—';
     if (fenEl) fenEl.textContent = fen || 'No FEN yet';
-    const openEl = $('ep-opening-txt');
-    const styleEl = $('ep-opening-style');
-    const bookEl = $('ep-opening-book');
     if (openEl && (Core.detectOpeningInfo || Core.detectOpeningName)) {
       let rawText = '';
       if (SITE === 'taketaketake.com') {
@@ -2471,6 +2550,8 @@
             lastOpeningBookHint = '';
           }
         } else {
+          lastOpeningName = '';
+          lastOpeningStyle = '';
           lastOpeningNextMoves = [];
           lastOpeningBookHint = '';
         }
@@ -2657,7 +2738,7 @@
   // =========================================================================
   function clearArrows() {
     document.querySelectorAll('#ep-arrow-svg').forEach(el => el.remove());
-    activeArrows = { primary: null, engineTop: null, threat: null, flipped: false };
+    activeArrows = { primary: null, engineTop: null, threat: null, flipped: false, forcedMateSteps: null, maxBest: null, premoveMove: null, forcedMateStartNum: 2 };
     lastArrowRenderKey = '';
     maxPassRequestId = 0;
     maxPassFen = '';
@@ -2943,6 +3024,18 @@
     }
   }
 
+  window.onNativeSfError = function(errMsg) {
+    clearSearchWatchdog();
+    watchdogRetries = 0;
+    setSearchingState(false);
+    maxPassRequestId = 0;
+    premovePassRequestId = 0;
+    const msg = String(errMsg || `${ENGINE_LABEL} encountered an unexpected error.`);
+    const rs = $('ep-rs');
+    if (rs) rs.textContent = msg;
+    showToast(msg);
+  };
+
   window.onNativeSfLine = function(line, reqId) {
     if (!running || typeof line !== 'string') return;
     if (maxPassRequestId > 0 && reqId === maxPassRequestId) {
@@ -2953,13 +3046,22 @@
         if (bmMatch && finishedFen === lastFen && currentSide === playerColor) {
           lastMaxBestMove = bmMatch[1].toLowerCase();
           lastArrowRenderKey = '';
-          drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, lastMaxBestMove);
+          drawArrows(
+            activeArrows.primary,
+            activeArrows.engineTop,
+            activeArrows.threat,
+            activeArrows.flipped,
+            activeArrows.forcedMateSteps,
+            lastMaxBestMove,
+            activeArrows.premoveMove,
+            activeArrows.forcedMateStartNum
+          );
         }
       }
       return;
     }
     if (premovePassRequestId > 0 && reqId === premovePassRequestId) {
-      if (line.startsWith('info ') && line.includes(' pv ')) {
+      if (line.startsWith('info ') && line.includes(' pv ') && !/\b(?:lowerbound|upperbound)\b/.test(line)) {
         const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
         const pvFull = line.match(/\bpv\s+((?:[a-h][1-8][a-h][1-8][qrbn]?\s*)+)/i);
         const pvTokens = pvFull ? pvFull[1].trim().toLowerCase().split(/\s+/).slice(0, 12) : null;
@@ -2991,7 +3093,16 @@
             if (thEl && !settings.showThreat) {
               thEl.textContent = `Premove: ${Core.formatMoveDisplay(lastPremoveMove, false)}`;
             }
-            drawArrows(null, null, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps, null, lastPremoveMove, activeArrows.forcedMateStartNum);
+            drawArrows(
+              activeArrows.primary,
+              activeArrows.engineTop,
+              activeArrows.threat,
+              activeArrows.flipped,
+              activeArrows.forcedMateSteps,
+              activeArrows.maxBest,
+              lastPremoveMove,
+              activeArrows.forcedMateStartNum
+            );
           }
         }
       }
@@ -3002,6 +3113,8 @@
     }
 
     if (line.startsWith('info ') && line.includes(' pv ')) {
+      if (/\b(?:lowerbound|upperbound)\b/.test(line)) return;
+      armSearchWatchdog(15000);
       const mpv = parseInt((line.match(/\bmultipv (\d+)/) || [])[1] || '1', 10);
       const pvFull = line.match(/\bpv\s+((?:[a-h][1-8][a-h][1-8][qrbn]?\s*)+)/i);
       const pvTokens = pvFull ? pvFull[1].trim().toLowerCase().split(/\s+/).slice(0, 12) : null;
@@ -3032,9 +3145,18 @@
         }
       }
     } else if (line.startsWith('bestmove')) {
+      clearSearchWatchdog();
+      watchdogRetries = 0;
       setSearchingState(false);
       const list = Object.keys(pvCandidates).map(Number).sort((a, b) => a - b).map(k => pvCandidates[k]);
       pvCandidates = {};
+      if (list.length === 0) {
+        const bmMatch = line.match(/^bestmove\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
+        if (bmMatch && prevGrid && (!Core.isMoveOwnedBySide || Core.isMoveOwnedBySide(prevGrid, bmMatch[1].toLowerCase(), currentSide))) {
+          const bmMove = bmMatch[1].toLowerCase();
+          list.push({ move: bmMove, reply: null, cp: 0, mate: null, pvLine: [bmMove] });
+        }
+      }
       if (list.length > 0) {
         renderAnalysis(list, true);
       }
@@ -3116,9 +3238,8 @@
         if (onlyAttrStyle) return;
       }
 
-      if ((activeArrows.primary || activeArrows.threat) && !document.getElementById('ep-arrow-svg')) {
-        lastArrowRenderKey = '';
-        drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
+      if ((activeArrows.primary || activeArrows.engineTop || activeArrows.threat || activeArrows.maxBest || activeArrows.premoveMove || (activeArrows.forcedMateSteps && activeArrows.forcedMateSteps.length)) && !document.getElementById('ep-arrow-svg')) {
+        redrawActiveArrows();
       }
       scheduleSync();
     });
@@ -3132,10 +3253,7 @@
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
         if (!running) return;
-        if (activeArrows.primary || activeArrows.threat) {
-          lastArrowRenderKey = '';
-          drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
-        }
+        redrawActiveArrows();
         if (SITE === 'lichess.org' || SITE === 'taketaketake.com') {
           scheduleSync();
         }
@@ -3282,6 +3400,13 @@
     lastDepth = 0;
     lastFen = '';
     evalHistory = [];
+    lastMoveListRaw = '';
+    lastParsedMoves = [];
+    lastOpeningName = '';
+    lastOpeningStyle = '';
+    lastOpeningBookHint = '';
+    lastOpeningNextMoves = [];
+    predictedReply = null;
     updatePositionInfo(null, '');
     const hl = $('ep-hist-list');
     if (hl) hl.innerHTML = '<div class="ep-hist-empty">Start analysis to track eval shifts.</div>';
@@ -3564,10 +3689,7 @@
     settings.showEngineLine = !settings.showEngineLine;
     const chk = $('ep-showeng'); if (chk) chk.checked = settings.showEngineLine;
     saveSettings(); updateQuickChips();
-    lastArrowRenderKey = '';
-    if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
-    }
+    redrawActiveArrows();
   };
 
 
@@ -3667,6 +3789,7 @@
   bindNumericInput('ep-hash', 'ep-hash-err', 'hash', val => {
     settings.hash = val;
     nativeSetOption('Hash', val);
+    if (running) syncBoardState(true);
   });
 
   bindNumericInput('ep-multipv', 'ep-multipv-err', 'multiPv', val => {
@@ -3681,6 +3804,7 @@
       settings.threads = Core.clampInt(e.target.value, Core.LIMITS.threads.min, Core.LIMITS.threads.max, 2);
       saveSettings();
       nativeSetOption('Threads', IS_EXT_SHIM ? 1 : settings.threads);
+      if (running) syncBoardState(true);
     };
   }
 
@@ -3719,8 +3843,8 @@
     lastArrowRenderKey = '';
     if (lastCandidates.length > 0) {
       renderAnalysis(lastCandidates, !searching);
-    } else if (activeArrows.primary || activeArrows.threat) {
-      drawArrows(activeArrows.primary, activeArrows.engineTop, activeArrows.threat, activeArrows.flipped, activeArrows.forcedMateSteps);
+    } else {
+      redrawActiveArrows();
     }
   };
 
@@ -3867,6 +3991,57 @@
       }
     };
   }
+  function syncControlsFromSettings() {
+    const setNumInput = (id, errId, val) => {
+      const inp = $(id);
+      const err = $(errId);
+      if (inp) {
+        inp.value = String(val);
+        inp.classList.remove('invalid');
+      }
+      if (err) err.textContent = '';
+    };
+
+    setNumInput('ep-elo', 'ep-elo-err', settings.elo);
+    setNumInput('ep-dep', 'ep-dep-err', settings.depth);
+    setNumInput('ep-hash', 'ep-hash-err', settings.hash);
+    setNumInput('ep-multipv', 'ep-multipv-err', settings.multiPv);
+    syncFluctInputsUi();
+
+    const tSel = $('ep-threads');
+    if (tSel) tSel.value = String(IS_EXT_SHIM ? 1 : settings.threads);
+
+    const setChk = (id, val) => {
+      const el = $(id);
+      if (el) el.checked = Boolean(val);
+    };
+    setChk('ep-glass-mode', settings.glassMode);
+    setChk('ep-autostart', settings.autoStart);
+    setChk('ep-showthr', settings.showThreat);
+    setChk('ep-showeng', settings.showEngineLine);
+    setChk('ep-showpremove', settings.showPremoveArrow);
+
+    const pmSel = $('ep-premove-source');
+    if (pmSel) pmSel.value = settings.premoveSource === 'personality' ? 'personality' : 'max';
+    const altSel = $('ep-alt-source');
+    if (altSel) altSel.value = settings.altArrowSource === 'max' ? 'max' : 'active';
+
+    root.querySelectorAll('.ep-style-card').forEach(c => {
+      const act = c.dataset.style === settings.style;
+      c.classList.toggle('act', act);
+      const p = Core.getPersonality(c.dataset.style);
+      const tagEl = c.querySelector('.ep-style-tag');
+      if (tagEl) tagEl.textContent = act ? 'Selected' : p.tag;
+    });
+
+    syncArrowColorUi();
+    updateQuickChips();
+    updateSummaryLabels();
+    applyTheme();
+    applyPillPos();
+    setTab(settings.activeTab);
+  }
+
   const importCfgBtn = $('ep-import-cfg-btn');
   if (importCfgBtn) {
     importCfgBtn.onclick = () => {
@@ -3875,9 +4050,17 @@
       try {
         const parsed = JSON.parse(raw);
         settings = Core.validateSettings(parsed);
+        if (IS_EXT_SHIM) settings.threads = 1;
+        activeRolledElo = settings.eloFluctuate ? Core.rollEloInRange(settings.eloMin, settings.eloMax) : null;
         saveSettings();
-        applyTheme();
+        nativeSetOption('Hash', settings.hash);
+        nativeSetOption('Threads', IS_EXT_SHIM ? 1 : settings.threads);
+        nativeSetOption('MultiPV', settings.multiPv);
         syncControlsFromSettings();
+        if (running) {
+          syncBoardState(true);
+          redrawActiveArrows();
+        }
         showToast('Settings imported');
       } catch {
         showToast('Invalid JSON');
@@ -3886,6 +4069,7 @@
   }
 
   window.addEventListener('message', ev => {
+    if (ev.source !== window) return;
     const msg = ev && ev.data;
     if (!msg || msg.source !== 'evalpulse-popup') return;
     if (msg.action === 'toggle-sidebar') {
@@ -3896,6 +4080,12 @@
     }
   });
 
+  window.__epOnResume = function() {
+    if (!running) return;
+    redrawActiveArrows();
+    syncBoardState(true);
+  };
+
   window.__epStopSession = stopEngineSession;
   window.addEventListener('beforeunload', () => {
     stopEngineSession();
@@ -3903,11 +4093,7 @@
   });
 
   // Initial state sync
-  applyTheme();
-  applyPillPos();
-  setTab(settings.activeTab);
-  updateSummaryLabels();
-  updateBoardStatus();
+  syncControlsFromSettings();
 
   autoStartTimer = setInterval(() => {
     if (settings.autoStart && !running) {

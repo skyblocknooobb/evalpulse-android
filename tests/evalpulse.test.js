@@ -6,9 +6,21 @@ const path = require('path');
 const Core = require('../app/src/main/assets/evalpulse-core.js');
 
 let passed = 0;
+const pendingTests = [];
 function test(name, fn) {
   try {
-    fn();
+    const res = fn();
+    if (res && typeof res.then === 'function') {
+      pendingTests.push(res.then(() => {
+        passed++;
+        console.log(`  PASS: ${name}`);
+      }).catch(err => {
+        console.error(`  FAIL: ${name}`);
+        console.error(`        ${err.message}`);
+        process.exitCode = 1;
+      }));
+      return;
+    }
     passed++;
     console.log(`  PASS: ${name}`);
   } catch (err) {
@@ -18,7 +30,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v3.9.7 Core & Regression Tests');
+console.log('EvalPulse v4.0.0 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -203,9 +215,9 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 });
 
 
-// 8. v3.5.1 Version & Pill Settings
-test('v3.5.3 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '3.9.7');
+// 8. v4.0.0 Version & Pill Settings
+test('v4.0.0 version and draggable EP pill settings validate cleanly', () => {
+  assert.strictEqual(Core.VERSION, '4.0.0');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -312,7 +324,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '3.9.7');
+  assert.strictEqual(manifest.version, '4.0.0');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -575,7 +587,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v3.9.7') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v4.0.0') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -820,8 +832,318 @@ test('v3.9.7 MV3 Blob Worker fix, higher PC defaults, and PC vs mobile recommend
   assert.ok(sb.includes('PC Extension (WASM):') && sb.includes('Depth 16–20') && sb.includes('128–256 MB'), 'About legend must list recommended PC extension settings');
 });
 
-if (process.exitCode) {
-  console.error(`\nTest run FAILED.`);
-} else {
-  console.log(`\nAll ${passed} tests PASSED.`);
-}
+test('v4.0.0 MV3 Blob Worker #<wasmUrl> hash path, async error reporting, queued setOption, and same-origin postMessage', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const vm = require('vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'extension/stockfish-bridge.js'), 'utf8');
+
+  const workerUrls = [];
+  const revokedUrls = [];
+  const postedToPage = [];
+  const sfErrors = [];
+  let msgListener = null;
+  let activeWorker = null;
+
+  class MockWorker {
+    constructor(url) {
+      workerUrls.push(url);
+      activeWorker = this;
+      this.sent = [];
+    }
+    postMessage(cmd) { this.sent.push(cmd); }
+    terminate() { this.terminated = true; }
+  }
+
+  const sandbox = {
+    Worker: MockWorker,
+    Blob: function MockBlob(parts, opts) { this.parts = parts; this.opts = opts; },
+    URL: {
+      createObjectURL() { return 'blob:https://www.chess.com/sf-blob-1'; },
+      revokeObjectURL(u) { revokedUrls.push(u); }
+    },
+    fetch() {
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('/* sf16 */') });
+    },
+    chrome: {
+      runtime: {
+        getURL(p) { return 'chrome-extension://abcdefghijklmnop/' + p; },
+        onMessage: { addListener(fn) { msgListener = fn; } }
+      }
+    },
+    location: { origin: 'https://www.chess.com' },
+    postMessage(msg, targetOrigin) { postedToPage.push({ msg, targetOrigin }); },
+    addEventListener() {},
+    onNativeSfError(err) { sfErrors.push(err); }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox);
+
+  const sf = sandbox.NativeStockfish;
+  // Queue setOption while Blob Worker is still fetching
+  sf.setOption('Hash', '256');
+  sf.setOption('Threads', '4'); // must stay locked to 1 on WASM
+  const reqId = sf.analyze('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 1600, 18, 3, 4, 128, false);
+  assert.strictEqual(reqId, 1);
+
+  // Wait for async fetch().then() to instantiate MockWorker
+  await new Promise(r => setTimeout(r, 25));
+  assert.strictEqual(workerUrls.length, 1);
+  const expectedHash = '#' + encodeURIComponent('chrome-extension://abcdefghijklmnop/stockfish/stockfish.wasm');
+  assert.strictEqual(
+    workerUrls[0],
+    'blob:https://www.chess.com/sf-blob-1' + expectedHash,
+    'MV3 Blob Worker URL must append #<encoded stockfish.wasm URL>'
+  );
+
+  // uciok revokes the Blob URL once the worker script has loaded
+  activeWorker.onmessage({ data: 'uciok' });
+  assert.deepStrictEqual(revokedUrls, ['blob:https://www.chess.com/sf-blob-1']);
+
+  // readyok dispatches search commands (Threads locked to 1)
+  activeWorker.onmessage({ data: 'readyok' });
+  assert.ok(activeWorker.sent.includes('setoption name Threads value 1'));
+  assert.ok(activeWorker.sent.includes('setoption name Hash value 128'));
+
+  // After stop(), setOption queues and flushes on readyok without interrupting an active search
+  sf.stop();
+  sf.setOption('Hash', '256');
+  assert.strictEqual(activeWorker.sent[activeWorker.sent.length - 1], 'isready');
+  activeWorker.onmessage({ data: 'readyok' });
+  assert.strictEqual(activeWorker.sent[activeWorker.sent.length - 1], 'setoption name Hash value 256');
+
+  // Async worker.onerror notifies onNativeSfError and resets dead worker
+  activeWorker.onerror({ message: 'WASM RuntimeError: unreachable' });
+  assert.strictEqual(sfErrors.length, 1);
+  assert.ok(sfErrors[0].includes('RuntimeError'));
+  assert.ok(sf.getError().includes('RuntimeError'));
+
+  // Async fetch failure notifies onNativeSfError
+  sandbox.fetch = () => Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+  sf.analyze('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 1600, 18, 3, 1, 128, false);
+  await new Promise(r => setTimeout(r, 25));
+  assert.ok(sfErrors.length >= 2 && sfErrors[1].includes('404'));
+
+  // Popup relay uses same-origin targetOrigin instead of '*'
+  assert.ok(typeof msgListener === 'function');
+  msgListener({ source: 'evalpulse-popup', action: 'toggle-sidebar' }, {}, () => {});
+  assert.strictEqual(postedToPage.length, 1);
+  assert.strictEqual(postedToPage[0].targetOrigin, 'https://www.chess.com');
+});
+
+test('v4.0.0 syncControlsFromSettings() is defined and syncs all UI controls on import and init', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+  const fnStart = sb.indexOf('function syncControlsFromSettings()');
+  assert.ok(fnStart !== -1, 'syncControlsFromSettings() must be defined in sidebar.js');
+  const fnEnd = sb.indexOf('const importCfgBtn =', fnStart);
+  const fnBody = sb.slice(fnStart, fnEnd);
+  for (const id of ['ep-elo', 'ep-dep', 'ep-hash', 'ep-multipv', 'ep-threads', 'ep-glass-mode', 'ep-autostart', 'ep-showthr', 'ep-showeng', 'ep-showpremove', 'ep-premove-source', 'ep-alt-source']) {
+    assert.ok(fnBody.includes(`'${id}'`), `syncControlsFromSettings() must sync #${id}`);
+  }
+  for (const helper of ['syncFluctInputsUi()', 'syncArrowColorUi()', 'updateQuickChips()', 'updateSummaryLabels()', 'applyTheme()', 'applyPillPos()', 'setTab(settings.activeTab)']) {
+    assert.ok(fnBody.includes(helper), `syncControlsFromSettings() must invoke ${helper}`);
+  }
+  const importBlock = sb.slice(fnEnd, sb.indexOf("window.addEventListener('message'", fnEnd));
+  assert.ok(importBlock.includes('syncControlsFromSettings()'), 'Import handler must call syncControlsFromSettings()');
+  assert.ok(importBlock.includes("nativeSetOption('Hash'") && importBlock.includes("nativeSetOption('Threads'") && importBlock.includes("nativeSetOption('MultiPV'"), 'Import handler must push engine options');
+  assert.ok(importBlock.includes('if (running)') && importBlock.includes('syncBoardState(true)'), 'Import handler must restart active session');
+});
+
+test('v4.0.0 drawArrows redraws preserve maxBest, premoveMove, forcedMateSteps, and forcedMateStartNum', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
+
+  // Every drawArrows() invocation must pass all 8 arguments (no 5-arg calls that drop maxBest/premoveMove/mateStartNum)
+  const callRe = /drawArrows\s*\(([\s\S]*?)\);/g;
+  let match;
+  let callCount = 0;
+  while ((match = callRe.exec(sb)) !== null) {
+    callCount++;
+    // Strip nested parentheses before counting top-level commas
+    const argsStr = match[1].replace(/\([^)]*\)/g, '');
+    const argCount = argsStr.split(',').map(s => s.trim()).filter(Boolean).length;
+    assert.strictEqual(argCount, 8, `Expected 8 args to drawArrows(), got ${argCount}: drawArrows(${match[1].trim()})`);
+  }
+  assert.ok(callCount >= 5, `Expected >=5 drawArrows calls, found ${callCount}`);
+
+  const redrawStart = sb.indexOf('function redrawActiveArrows()');
+  assert.ok(redrawStart !== -1, 'redrawActiveArrows() must exist');
+  const redrawBody = sb.slice(redrawStart, redrawStart + 500);
+  assert.ok(redrawBody.includes('activeArrows.maxBest') && redrawBody.includes('activeArrows.premoveMove') && redrawBody.includes('activeArrows.forcedMateStartNum'));
+});
+
+test('v4.0.0 parseMoveListText handles glued move numbers (1.e4 e5, 1...c5), Unicode figurines, and e.p.', () => {
+  assert.deepStrictEqual(
+    Core.parseMoveListText('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6'),
+    ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6']
+  );
+  assert.deepStrictEqual(
+    Core.parseMoveListText('1...c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6'),
+    ['c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6']
+  );
+  assert.deepStrictEqual(
+    Core.parseMoveListText('1. \u2658f3 \u265Ef6 2. c4 e6 3. \u2657b5 a6'),
+    ['Nf3', 'Nf6', 'c4', 'e6', 'Bb5', 'a6']
+  );
+  assert.deepStrictEqual(
+    Core.parseMoveListText('1. e4 d5 2. e5 f5 3. exf6 e.p. Nxf6'),
+    ['e4', 'd5', 'e5', 'f5', 'exf6', 'Nxf6']
+  );
+  const replayed = Core.replaySanMoves(Core.parseMoveListText('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5'));
+  assert.strictEqual(replayed.plyCount, 6);
+  assert.strictEqual(Core.detectOpeningName(Core.parseMoveListText('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5')), 'Giuoco Piano');
+});
+
+test('v4.0.0 opening book transposition lookup, SAN disambiguation, and castling-through-check fix', () => {
+  // 1. Transposition opening name + next book moves
+  const directQID = Core.detectOpeningName(['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6']);
+  const retiQID = Core.detectOpeningName(['Nf3', 'Nf6', 'c4', 'e6', 'd4', 'b6']);
+  assert.strictEqual(directQID, "Queen's Indian Defense");
+  assert.strictEqual(retiQID, "Queen's Indian Defense", 'Transposed Queen\'s Indian must resolve to same name');
+  const transposedBook = Core.getOpeningBookMoves(['Nf3', 'Nf6', 'c4', 'e6', 'd4'], 3);
+  assert.ok(transposedBook.nextMoves.includes('b6') || transposedBook.nextMoves.includes('d5'), `Expected QID book moves for transposition, got ${transposedBook.nextMoves}`);
+  assert.ok(transposedBook.line.length > 0, 'Expected non-empty theory chain for transposed position');
+
+  // 2. SAN disambiguation (file, rank, and pinned piece non-ambiguity)
+  const g = Array.from({ length: 8 }, () => Array(8).fill(null));
+  g[0][4] = 'k'; g[7][4] = 'K';
+  g[0][1] = 'n'; // b8 knight -> can reach d7
+  g[2][5] = 'n'; // f6 knight -> can reach d7
+  assert.strictEqual(Core.uciToSimpleSan(g, 'b8d7'), 'Nbd7');
+  assert.strictEqual(Core.uciToSimpleSan(g, 'f6d7'), 'Nfd7');
+  // pickBookVerifiedCandidate must NOT falsely match Nfd7 when book expects Nbd7
+  const wrongKnight = Core.pickBookVerifiedCandidate([{ move: 'f6d7', cp: 20 }], g, ['Nbd7'], 28);
+  assert.strictEqual(wrongKnight, null, 'Nfd7 must not match book move Nbd7');
+  const rightKnight = Core.pickBookVerifiedCandidate([{ move: 'b8d7', cp: 20 }], g, ['Nbd7'], 28);
+  assert.ok(rightKnight && rightKnight.bookSan === 'Nbd7');
+
+  // Rank disambiguation: two knights on d3 and d5 both reaching f4
+  const gRank = Array.from({ length: 8 }, () => Array(8).fill(null));
+  gRank[0][4] = 'k'; gRank[7][4] = 'K';
+  gRank[3][3] = 'N'; // d5
+  gRank[5][3] = 'N'; // d3
+  assert.strictEqual(Core.uciToSimpleSan(gRank, 'd3f4'), 'N3f4');
+  assert.strictEqual(Core.uciToSimpleSan(gRank, 'd5f4'), 'N5f4');
+
+  // Both file + rank disambiguation: 3 White queens on e1, h1, e7 all reaching e4
+  const gBoth = Array.from({ length: 8 }, () => Array(8).fill(null));
+  gBoth[0][0] = 'k'; // a8
+  gBoth[7][0] = 'K'; // a1
+  gBoth[7][4] = 'Q'; // e1 (shares rank 1 with h1, shares file e with e7)
+  gBoth[7][7] = 'Q'; // h1
+  gBoth[1][4] = 'Q'; // e7
+  assert.strictEqual(Core.uciToSimpleSan(gBoth, 'e1e4'), 'Qe1e4');
+  assert.strictEqual(Core.uciToSimpleSan(gBoth, 'h1e4'), 'Qhe4');
+  assert.strictEqual(Core.uciToSimpleSan(gBoth, 'e7e4'), 'Q7e4');
+
+  // Pinned piece must NOT force unnecessary disambiguation:
+  // Knight on e2 is pinned to White king on e1 by Black rook on e8, so it cannot legally move to f4;
+  // Knight on g2 can legally move to f4 -> SAN must be 'Nf4' (not 'Ngf4').
+  const gPin2 = Array.from({ length: 8 }, () => Array(8).fill(null));
+  gPin2[0][4] = 'r'; // e8 pinning e-file
+  gPin2[6][4] = 'N'; // e2 pinned knight (cannot legally play Nf4)
+  gPin2[7][4] = 'K'; // e1
+  gPin2[6][6] = 'N'; // g2 free knight -> reaches f4
+  assert.strictEqual(Core.uciToSimpleSan(gPin2, 'g2f4'), 'Nf4', 'Pinned knight on e2 must not force Ngf4 disambiguation');
+
+  // 3. Castling through check / out of check / into check rejected, while O-O-O with b1 attacked is allowed
+  // White O-O blocked when Black queen attacks f1 (castling through check)
+  const throughCheck = Core.replaySanMoves(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O', 'Qh4', 'd3', 'Qxf2+', 'O-O']);
+  assert.strictEqual(throughCheck.plyCount, 10, 'White O-O must be rejected when f1 is attacked');
+  // White O-O allowed when f1/g1/e1 are safe
+  const safeCastle = Core.replaySanMoves(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O']);
+  assert.strictEqual(safeCastle.plyCount, 7);
+  // White O-O-O allowed even when b1 is attacked (Black bishop on f5 hits b1 via e4-d3-c2-b1), as long as e1/d1/c1 are safe
+  const b1Attacked = Core.replaySanMoves(['d4', 'd5', 'Bf4', 'Bf5', 'Nc3', 'e6', 'Qd2', 'Bd6', 'Bxd6', 'Qxd6', 'O-O-O']);
+  assert.strictEqual(b1Attacked.plyCount, 11, 'O-O-O must remain legal when only b1 is attacked');
+  // White O-O-O rejected when d1 is attacked (Black Queen on d6 along open d-file with b1/c1/d1 empty)
+  const d1Attacked = Core.replaySanMoves(['d4', 'e5', 'dxe5', 'd6', 'exd6', 'Qxd6', 'Be3', 'Nc6', 'Qc1', 'Be6', 'Nc3', 'O-O-O', 'O-O-O']);
+  assert.strictEqual(d1Attacked.plyCount, 12, 'O-O-O must be rejected when d1 is attacked');
+
+  // 4. Duplicate cloneGrid removed & lazy ensureOpeningBookBuilt present
+  const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/evalpulse-core.js'), 'utf8');
+  assert.strictEqual((coreSrc.match(/function cloneGrid\(/g) || []).length, 1, 'Duplicate cloneGrid must be removed');
+  assert.ok(coreSrc.includes('function ensureOpeningBookBuilt()'), 'OPENING_BOOK should compile lazily');
+});
+
+test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66, About/README labels, and CI release isolation', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const root = path.join(__dirname, '..');
+
+  // Host matching rejects spoofed suffix/prefix domains
+  const sb = fs.readFileSync(path.join(root, 'app/src/main/assets/sidebar.js'), 'utf8');
+  const pop = fs.readFileSync(path.join(root, 'extension/popup.js'), 'utf8');
+  const kt = fs.readFileSync(path.join(root, 'app/src/main/java/com/skyblocknooobb/evalpulse/MainActivity.kt'), 'utf8');
+  assert.ok(sb.includes('function hostMatches(host, domain)') && sb.includes("h === d || h.endsWith('.' + d)"));
+  assert.ok(pop.includes("parsed.protocol !== 'https:'") && pop.includes("host === s || host.endsWith('.' + s)"));
+  assert.ok(kt.includes('private fun isHostMatch(') && kt.includes('removeJavascriptInterface("NativeStockfish")'));
+
+  // Verify hostMatches logic directly against adversarial inputs
+  const vm = require('vm');
+  const hmMatch = sb.match(/function hostMatches\(host, domain\) \{[\s\S]*?\n  \}/);
+  assert.ok(hmMatch, 'hostMatches function missing');
+  const hm = vm.runInNewContext('(' + hmMatch[0] + ')');
+  assert.strictEqual(hm('chess.com', 'chess.com'), true);
+  assert.strictEqual(hm('www.chess.com', 'chess.com'), true);
+  assert.strictEqual(hm('notchess.com', 'chess.com'), false);
+  assert.strictEqual(hm('chess.com.evil.com', 'chess.com'), false);
+  assert.strictEqual(hm('', 'chess.com'), false);
+
+  // MainActivity.kt bounds, APP_VERSION, error callback, onResume, quit under lock
+  assert.ok(kt.includes('private const val APP_VERSION = "4.0.0"'));
+  assert.ok(kt.includes('depth.coerceIn(1, 30)'));
+  assert.ok(kt.includes('multiPv.coerceIn(1, 6)'));
+  assert.ok(kt.includes('threads.coerceIn(1, 8)'));
+  assert.ok(kt.includes('hashMb.coerceIn(16, 512)'));
+  assert.ok(kt.includes('elo.coerceIn(800, 3200)'));
+  assert.ok(kt.includes('window.onNativeSfError && window.onNativeSfError('));
+  assert.ok(kt.includes('override fun onResume()') && kt.includes('window.__epOnResume'));
+  assert.ok(kt.includes('sfWriter?.write("quit\\n")'));
+
+  // Manifest Firefox strict_min_version & build.gradle.kts versionCode/versionName
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'extension/manifest.json'), 'utf8'));
+  assert.strictEqual(manifest.version, '4.0.0');
+  assert.strictEqual(manifest.browser_specific_settings.gecko.strict_min_version, '128.0');
+  const gradle = fs.readFileSync(path.join(root, 'app/build.gradle.kts'), 'utf8');
+  assert.ok(gradle.includes('versionCode = 66') && gradle.includes('versionName = "4.0.0"'));
+
+  // WebGL canvas guard in webgl-preserve.js & TakeTakeTakeAdapter
+  const wp = fs.readFileSync(path.join(root, 'extension/webgl-preserve.js'), 'utf8');
+  assert.ok(wp.includes('this.__epIsWebGL = true;'));
+  assert.ok(sb.includes('!canvas.__epIsWebGL'), 'TakeTakeTakeAdapter must skip getContext("2d") on WebGL canvases');
+
+  // About tab & README bounds and Stockfish 16 WASM vs Stockfish 19 labels
+  assert.ok(sb.includes('Threads (1–8)') && sb.includes('Hash (16–512 MB)'));
+  assert.ok(sb.includes("IS_EXT_SHIM ? 'Stockfish 16 WASM' : 'Stockfish 19'"));
+  assert.ok(!sb.includes('Threads (1–4)') && !sb.includes('Hash (16–256 MB)'));
+  const rm = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.ok(rm.includes('v4.0.0') && rm.includes('Stockfish 16 WASM') && rm.includes('Stockfish 19'));
+  assert.ok(rm.includes('16–512 MB') && rm.includes('1–8'));
+
+  // Sidebar watchdog, lowerbound/upperbound guard, message source check, resume hook, empty bestmove fallback
+  assert.ok(sb.includes('window.onNativeSfError = function'));
+  assert.ok(sb.includes('armSearchWatchdog('));
+  assert.ok(sb.includes('window.__epOnResume = function'));
+  assert.ok(sb.includes('lowerbound|upperbound'));
+  assert.ok(sb.includes('if (ev.source !== window) return;'));
+  assert.ok(sb.includes('const bmMatch = line.match(/^bestmove'));
+
+  // CI workflow hardening: mkdir -p /tmp/sf_pkg, keystore cleanup, tag-only release job
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8');
+  assert.ok(wf.includes('mkdir -p /tmp/sf_pkg'));
+  assert.ok(wf.includes('if: always()') && wf.includes('rm -f release.keystore'));
+  assert.ok(wf.includes('permissions:\n  contents: read'));
+  assert.ok(wf.includes('release:\n    needs: build') && wf.includes("startsWith(github.ref, 'refs/tags/v')"));
+});
+
+Promise.all(pendingTests).then(() => {
+  if (process.exitCode) {
+    console.error(`\nTest run FAILED.`);
+  } else {
+    console.log(`\nAll ${passed} tests PASSED.`);
+  }
+});

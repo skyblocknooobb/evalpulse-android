@@ -8,7 +8,7 @@ on:
     branches: [ "main", "working", "v3.5" ]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -117,6 +117,10 @@ jobs:
             gradle assembleRelease
           fi
 
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f release.keystore
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -125,8 +129,9 @@ jobs:
 
       - name: Package Browser Extension (PC / Firefox)
         run: |
-          rm -rf dist_ext
+          rm -rf dist_ext /tmp/sf_pkg /tmp/sf_extract
           mkdir -p dist_ext/stockfish
+          mkdir -p /tmp/sf_pkg /tmp/sf_extract
           cp -r extension/. dist_ext/
           cp app/src/main/assets/evalpulse-core.js dist_ext/evalpulse-core.js
           cp app/src/main/assets/sidebar.js dist_ext/sidebar.js
@@ -134,17 +139,17 @@ jobs:
             mkdir -p dist_ext/fonts
             cp app/src/main/assets/fonts/InterVariable.woff2 dist_ext/fonts/InterVariable.woff2
           fi
-          if npm pack stockfish@16.0.0 --pack-destination /tmp/sf_pkg >/dev/null 2>&1; then
-            mkdir -p /tmp/sf_extract
-            tar -xzf /tmp/sf_pkg/stockfish-*.tgz -C /tmp/sf_extract
-            SF_JS=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.js' -o -name 'stockfish.js' | head -n 1)
-            SF_WASM=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.wasm' -o -name 'stockfish.wasm' | head -n 1)
-            if [ -n "$SF_JS" ]; then cp "$SF_JS" dist_ext/stockfish/stockfish.js; fi
-            if [ -n "$SF_WASM" ]; then cp "$SF_WASM" dist_ext/stockfish/stockfish.wasm; fi
-            rm -rf /tmp/sf_pkg /tmp/sf_extract
-          else
-            echo "::warning::Could not fetch Stockfish WASM tarball from npm; extension zip packaged without worker binary."
+          npm pack stockfish@16.0.0 --pack-destination /tmp/sf_pkg
+          tar -xzf /tmp/sf_pkg/stockfish-*.tgz -C /tmp/sf_extract
+          SF_JS=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.js' -o -name 'stockfish.js' | head -n 1)
+          SF_WASM=$(find /tmp/sf_extract -name 'stockfish-nnue-16-single.wasm' -o -name 'stockfish.wasm' | head -n 1)
+          if [ -z "$SF_JS" ] || [ -z "$SF_WASM" ]; then
+            echo "ERROR: Stockfish 16 WASM files not found in npm package!"
+            exit 1
           fi
+          cp "$SF_JS" dist_ext/stockfish/stockfish.js
+          cp "$SF_WASM" dist_ext/stockfish/stockfish.wasm
+          rm -rf /tmp/sf_pkg /tmp/sf_extract
           (cd dist_ext && zip -rq ../EvalPulse-v${{ steps.version.outputs.name }}-extension.zip .)
 
       - name: Upload Browser Extension Artifact
@@ -153,11 +158,23 @@ jobs:
           name: EvalPulse-v${{ steps.version.outputs.name }}-extension
           path: EvalPulse-v${{ steps.version.outputs.name }}-extension.zip
 
-      - name: Publish GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/release/*.apk
-            EvalPulse-v${{ steps.version.outputs.name }}-extension.zip
+            artifacts/*.apk
+            artifacts/*-extension.zip
