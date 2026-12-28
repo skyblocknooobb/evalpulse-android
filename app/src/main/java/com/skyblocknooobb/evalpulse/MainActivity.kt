@@ -7,6 +7,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.widget.ImageView
+import android.os.Build
+import android.graphics.Shader
+import android.graphics.RenderEffect
+import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -39,7 +45,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "4.1.2"
+        private const val APP_VERSION = "4.1.3"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
         private val ALLOWED_ENGINE_OPTIONS = setOf("Threads", "Hash", "MultiPV")
 
@@ -79,6 +85,13 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var currentPageSupported = true
     private lateinit var content: FrameLayout
     private lateinit var progress: ProgressBar
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var bottomBarWrap: FrameLayout
+    private lateinit var bottomBarHairline: View
+    private lateinit var bottomBlurBackdrop: ImageView
+    @Volatile private var glassModeEnabled: Boolean = false
+    private val blurRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var blurRefreshRunnable: Runnable? = null
 
     // Cached scripts read once from assets
     private var coreJsCache: String? = null
@@ -119,7 +132,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.INVISIBLE
         }
 
-        val bar = LinearLayout(this).apply {
+        bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#0E0E10"))
         }
@@ -138,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            bar.addView(
+            bottomBar.addView(
                 page.tab,
                 LinearLayout.LayoutParams(0, dp(56), 1f).apply {
                     setMargins(dp(4), dp(4), dp(4), dp(4))
@@ -146,16 +159,40 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        bottomBlurBackdrop = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            visibility = View.GONE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRenderEffect(RenderEffect.createBlurEffect(26f, 26f, Shader.TileMode.CLAMP))
+            }
+        }
+
+        bottomBarHairline = View(this).apply {
+            setBackgroundColor(Color.parseColor("#2EFFFFFF"))
+            visibility = View.GONE
+        }
+
+        bottomBarWrap = FrameLayout(this).apply {
+            clipChildren = true
+            clipToOutline = true
+            addView(bottomBlurBackdrop, FrameLayout.LayoutParams(-1, -1))
+            addView(bottomBar, FrameLayout.LayoutParams(-1, dp(64)))
+            addView(bottomBarHairline, FrameLayout.LayoutParams(-1, dp(1), Gravity.TOP))
+        }
+
         setContentView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+            FrameLayout(this).apply {
                 setBackgroundColor(Color.parseColor("#0E0E10"))
                 fitsSystemWindows = true
-                addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
-                addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(bar)
+                addView(content, FrameLayout.LayoutParams(-1, -1).apply {
+                    topMargin = dp(3)
+                    bottomMargin = dp(64)
+                })
+                addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP))
+                addView(bottomBarWrap, FrameLayout.LayoutParams(-1, dp(64), Gravity.BOTTOM))
             }
         )
+        applyBottomBarGlass(false)
 
         showTab(0)
 
@@ -281,6 +318,69 @@ class MainActivity : AppCompatActivity() {
             }
 
             loadUrl(page.url)
+        }
+    }
+
+    private fun refreshBottomBarBlur() {
+        if (!glassModeEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val web = pages.getOrNull(currentTab)?.web ?: return
+        val barH = dp(64)
+        if (web.width <= 0 || web.height <= barH) return
+        try {
+            val scale = 0.25f
+            val bmpW = (web.width * scale).toInt().coerceAtLeast(1)
+            val bmpH = (barH * scale).toInt().coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val cvs = Canvas(bmp)
+            cvs.scale(scale, scale)
+            cvs.translate(0f, -(web.height - barH + web.scrollY).toFloat())
+            web.draw(cvs)
+            bottomBlurBackdrop.setImageBitmap(bmp)
+        } catch (_: Exception) {
+            // Fall back smoothly to translucent frosted tint
+        }
+    }
+
+    private fun startBlurRefreshLoop() {
+        stopBlurRefreshLoop()
+        if (!glassModeEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val r = object : Runnable {
+            override fun run() {
+                if (!glassModeEnabled || isDestroyedFlag) return
+                refreshBottomBarBlur()
+                blurRefreshHandler.postDelayed(this, 180L)
+            }
+        }
+        blurRefreshRunnable = r
+        blurRefreshHandler.post(r)
+    }
+
+    private fun stopBlurRefreshLoop() {
+        blurRefreshRunnable?.let { blurRefreshHandler.removeCallbacks(it) }
+        blurRefreshRunnable = null
+    }
+
+    private fun applyBottomBarGlass(enabled: Boolean) {
+        glassModeEnabled = enabled
+        val lp = content.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null) {
+            lp.bottomMargin = if (enabled) 0 else dp(64)
+            content.layoutParams = lp
+        }
+        if (enabled) {
+            bottomBar.setBackgroundColor(Color.parseColor("#A8121216"))
+            bottomBarHairline.visibility = View.VISIBLE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                bottomBlurBackdrop.visibility = View.VISIBLE
+                startBlurRefreshLoop()
+            } else {
+                bottomBlurBackdrop.visibility = View.GONE
+            }
+        } else {
+            stopBlurRefreshLoop()
+            bottomBlurBackdrop.visibility = View.GONE
+            bottomBarHairline.visibility = View.GONE
+            bottomBar.setBackgroundColor(Color.parseColor("#0E0E10"))
         }
     }
 
@@ -633,6 +733,15 @@ class MainActivity : AppCompatActivity() {
 
     inner class StockfishBridge(private val tabIndex: Int) {
         @JavascriptInterface
+        fun setGlassMode(enabled: Boolean) {
+            runOnUiThread {
+                if (!isDestroyedFlag) {
+                    applyBottomBarGlass(enabled)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun getVersion(): String = APP_VERSION
 
         @JavascriptInterface
@@ -722,6 +831,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (glassModeEnabled) startBlurRefreshLoop()
         val web = pages.getOrNull(currentTab)?.web
         if (web != null && currentPageSupported) {
             web.evaluateJavascript("window.__epOnResume && window.__epOnResume();", null)

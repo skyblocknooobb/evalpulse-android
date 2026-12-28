@@ -2139,7 +2139,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.1.2</span>
+          <span class="ep-ver">v4.1.3</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2440,7 +2440,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.1.2</div>
+          <div class="ep-about-sec">EvalPulse v4.1.3</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2501,7 +2501,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.1.2</span>
+        <span>v4.1.3</span>
       </div>
     </aside>
   `;
@@ -2512,6 +2512,24 @@
   // =========================================================================
   // Theme, Pill Positioning, Status & UI Helpers
   // =========================================================================
+  function syncGlassModeToNative() {
+    const enabled = Boolean(settings.glassMode);
+    if (!IS_EXT_SHIM && window.NativeStockfish && typeof window.NativeStockfish.setGlassMode === 'function') {
+      try { window.NativeStockfish.setGlassMode(enabled); } catch (_) {}
+    }
+    let padStyle = document.getElementById('ep-glass-pad');
+    if (enabled && !IS_EXT_SHIM) {
+      if (!padStyle) {
+        padStyle = document.createElement('style');
+        padStyle.id = 'ep-glass-pad';
+        padStyle.textContent = 'body { padding-bottom: 72px !important; }';
+        (document.head || document.documentElement).appendChild(padStyle);
+      }
+    } else if (padStyle) {
+      padStyle.remove();
+    }
+  }
+
   function applyTheme() {
     let useLight = settings.theme === 'light';
     if (settings.theme === 'auto' && window.matchMedia) {
@@ -2519,6 +2537,7 @@
     }
     root.classList.toggle('ep-theme-light', useLight);
     root.classList.toggle('ep-glass', Boolean(settings.glassMode));
+    syncGlassModeToNative();
   }
 
   function getSitePillTopPct() {
