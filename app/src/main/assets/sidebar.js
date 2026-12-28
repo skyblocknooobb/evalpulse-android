@@ -52,6 +52,20 @@
     rawCfg.threads = 1;
   }
   let settings = Core.validateSettings(rawCfg);
+
+  function loadGlobalAppearanceFromNative() {
+    if (IS_EXT_SHIM || !window.NativeStockfish) return;
+    try {
+      if (typeof window.NativeStockfish.getGlassMode === 'function') {
+        settings.glassMode = Boolean(window.NativeStockfish.getGlassMode());
+      }
+      if (typeof window.NativeStockfish.getTheme === 'function') {
+        const t = String(window.NativeStockfish.getTheme() || '');
+        if (t === 'dark' || t === 'light' || t === 'auto') settings.theme = t;
+      }
+    } catch (_) {}
+  }
+  loadGlobalAppearanceFromNative();
   let sidebarOpen = false;
 
   // Runtime session state
@@ -2139,7 +2153,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.1.3</span>
+          <span class="ep-ver">v4.1.4</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2440,7 +2454,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.1.3</div>
+          <div class="ep-about-sec">EvalPulse v4.1.4</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2501,7 +2515,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.1.3</span>
+        <span>v4.1.4</span>
       </div>
     </aside>
   `;
@@ -2512,10 +2526,17 @@
   // =========================================================================
   // Theme, Pill Positioning, Status & UI Helpers
   // =========================================================================
-  function syncGlassModeToNative() {
+  function syncGlassModeToNative(pushToNative) {
     const enabled = Boolean(settings.glassMode);
-    if (!IS_EXT_SHIM && window.NativeStockfish && typeof window.NativeStockfish.setGlassMode === 'function') {
-      try { window.NativeStockfish.setGlassMode(enabled); } catch (_) {}
+    if (pushToNative && !IS_EXT_SHIM && window.NativeStockfish) {
+      try {
+        if (typeof window.NativeStockfish.setGlassMode === 'function') {
+          window.NativeStockfish.setGlassMode(enabled);
+        }
+        if (typeof window.NativeStockfish.setTheme === 'function') {
+          window.NativeStockfish.setTheme(settings.theme || 'dark');
+        }
+      } catch (_) {}
     }
     let padStyle = document.getElementById('ep-glass-pad');
     if (enabled && !IS_EXT_SHIM) {
@@ -2530,15 +2551,22 @@
     }
   }
 
-  function applyTheme() {
+  function applyTheme(pushToNative) {
     let useLight = settings.theme === 'light';
     if (settings.theme === 'auto' && window.matchMedia) {
       useLight = window.matchMedia('(prefers-color-scheme: light)').matches;
     }
     root.classList.toggle('ep-theme-light', useLight);
     root.classList.toggle('ep-glass', Boolean(settings.glassMode));
-    syncGlassModeToNative();
+    syncGlassModeToNative(Boolean(pushToNative));
   }
+
+  window.__epSyncGlobalAppearance = function () {
+    loadGlobalAppearanceFromNative();
+    const g = $('ep-glass-mode');
+    if (g) g.checked = Boolean(settings.glassMode);
+    applyTheme(false);
+  };
 
   function getSitePillTopPct() {
     const sp = settings.sitePrefs && settings.sitePrefs[SITE];
@@ -3768,7 +3796,7 @@
 
   $('ep-theme-btn').onclick = () => {
     settings.theme = root.classList.contains('ep-theme-light') ? 'dark' : 'light';
-    applyTheme();
+    applyTheme(true);
     saveSettings();
   };
 
@@ -3993,7 +4021,7 @@
 
   $('ep-glass-mode').onchange = e => {
     settings.glassMode = e.target.checked;
-    applyTheme();
+    applyTheme(true);
     saveSettings();
   };
   const qtMax = $('ep-qt-max');
@@ -4327,6 +4355,7 @@
         nativeSetOption('Threads', IS_EXT_SHIM ? 1 : settings.threads);
         nativeSetOption('MultiPV', settings.multiPv);
         syncControlsFromSettings();
+        applyTheme(true);
         if (running) {
           syncBoardState(true);
           redrawActiveArrows();

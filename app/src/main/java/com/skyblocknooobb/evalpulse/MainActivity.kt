@@ -45,7 +45,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "EvalPulse"
-        private const val APP_VERSION = "4.1.3"
+        private const val APP_VERSION = "4.1.4"
+        private const val PREFS_NAME = "evalpulse_prefs"
+        private const val PREF_GLASS_MODE = "glass_mode"
+        private const val PREF_THEME = "theme"
         private val SUPPORTED_HOSTS = listOf("chess.com", "lichess.org", "taketaketake.com")
         private val ALLOWED_ENGINE_OPTIONS = setOf("Threads", "Hash", "MultiPV")
 
@@ -90,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomBarHairline: View
     private lateinit var bottomBlurBackdrop: ImageView
     @Volatile private var glassModeEnabled: Boolean = false
+    @Volatile private var appTheme: String = "dark"
     private val blurRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var blurRefreshRunnable: Runnable? = null
 
@@ -192,7 +196,10 @@ class MainActivity : AppCompatActivity() {
                 addView(bottomBarWrap, FrameLayout.LayoutParams(-1, dp(64), Gravity.BOTTOM))
             }
         )
-        applyBottomBarGlass(false)
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        glassModeEnabled = prefs.getBoolean(PREF_GLASS_MODE, false)
+        appTheme = prefs.getString(PREF_THEME, "dark") ?: "dark"
+        applyBottomBarGlass(glassModeEnabled, appTheme)
 
         showTab(0)
 
@@ -360,15 +367,46 @@ class MainActivity : AppCompatActivity() {
         blurRefreshRunnable = null
     }
 
-    private fun applyBottomBarGlass(enabled: Boolean) {
+    private fun updateTabColors() {
+        val useLight = appTheme == "light"
+        pages.forEachIndexed { i, page ->
+            val active = i == currentTab
+            val textColor = when {
+                useLight && active -> "#248A3D"
+                useLight -> if (glassModeEnabled) "#5A5A60" else "#6C6C70"
+                active -> "#30D158"
+                else -> if (glassModeEnabled) "#AEAEB2" else "#8E8E93"
+            }
+            val bgColor = when {
+                glassModeEnabled && useLight && active -> Color.parseColor("#20000000")
+                glassModeEnabled && useLight -> Color.TRANSPARENT
+                glassModeEnabled && active -> Color.parseColor("#33FFFFFF")
+                glassModeEnabled -> Color.TRANSPARENT
+                useLight && active -> Color.parseColor("#E5E5EA")
+                useLight -> Color.parseColor("#F9F9FB")
+                active -> Color.parseColor("#1C1C1E")
+                else -> Color.parseColor("#0E0E10")
+            }
+            page.tab.setTextColor(Color.parseColor(textColor))
+            page.tab.background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(bgColor)
+            }
+        }
+    }
+
+    private fun applyBottomBarGlass(enabled: Boolean, theme: String = appTheme) {
         glassModeEnabled = enabled
+        appTheme = if (theme == "light" || theme == "auto") theme else "dark"
+        val useLight = appTheme == "light"
         val lp = content.layoutParams as? FrameLayout.LayoutParams
         if (lp != null) {
             lp.bottomMargin = if (enabled) 0 else dp(64)
             content.layoutParams = lp
         }
         if (enabled) {
-            bottomBar.setBackgroundColor(Color.parseColor("#A8121216"))
+            bottomBar.setBackgroundColor(Color.parseColor(if (useLight) "#B8F2F2F7" else "#A8121216"))
+            bottomBarHairline.setBackgroundColor(Color.parseColor(if (useLight) "#26000000" else "#2EFFFFFF"))
             bottomBarHairline.visibility = View.VISIBLE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 bottomBlurBackdrop.visibility = View.VISIBLE
@@ -379,9 +417,16 @@ class MainActivity : AppCompatActivity() {
         } else {
             stopBlurRefreshLoop()
             bottomBlurBackdrop.visibility = View.GONE
-            bottomBarHairline.visibility = View.GONE
-            bottomBar.setBackgroundColor(Color.parseColor("#0E0E10"))
+            if (useLight) {
+                bottomBarHairline.setBackgroundColor(Color.parseColor("#1F000000"))
+                bottomBarHairline.visibility = View.VISIBLE
+                bottomBar.setBackgroundColor(Color.parseColor("#F9F9FB"))
+            } else {
+                bottomBarHairline.visibility = View.GONE
+                bottomBar.setBackgroundColor(Color.parseColor("#0E0E10"))
+            }
         }
+        updateTabColors()
     }
 
     private fun showTab(index: Int) {
@@ -402,14 +447,11 @@ class MainActivity : AppCompatActivity() {
             content.addView(it)
         }
 
-        pages.forEachIndexed { i, page ->
+        pages.forEach { page ->
             page.web?.visibility = if (page.web === web) View.VISIBLE else View.GONE
-            page.tab.setTextColor(Color.parseColor(if (i == index) "#30D158" else "#8E8E93"))
-            page.tab.background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor(if (i == index) "#1C1C1E" else "#0E0E10"))
-            }
         }
+        updateTabColors()
+        web.evaluateJavascript("window.__epSyncGlobalAppearance && window.__epSyncGlobalAppearance();", null)
 
         val activeUrl = web.url ?: target.url
         currentPageSupported = isSupportedUrl(activeUrl)
@@ -733,10 +775,30 @@ class MainActivity : AppCompatActivity() {
 
     inner class StockfishBridge(private val tabIndex: Int) {
         @JavascriptInterface
+        fun getGlassMode(): Boolean = glassModeEnabled
+
+        @JavascriptInterface
         fun setGlassMode(enabled: Boolean) {
+            glassModeEnabled = enabled
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(PREF_GLASS_MODE, enabled).apply()
             runOnUiThread {
                 if (!isDestroyedFlag) {
-                    applyBottomBarGlass(enabled)
+                    applyBottomBarGlass(enabled, appTheme)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getTheme(): String = appTheme
+
+        @JavascriptInterface
+        fun setTheme(theme: String) {
+            val normalized = if (theme == "light" || theme == "auto") theme else "dark"
+            appTheme = normalized
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(PREF_THEME, normalized).apply()
+            runOnUiThread {
+                if (!isDestroyedFlag) {
+                    applyBottomBarGlass(glassModeEnabled, normalized)
                 }
             }
         }
