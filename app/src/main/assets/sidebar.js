@@ -2040,7 +2040,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.0.0</span>
+          <span class="ep-ver">v4.0.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2255,6 +2255,18 @@
             </select>
           </div>
           <div class="ep-field">
+            <label class="ep-lbl" for="ep-pref-white">Preferred White Opening</label>
+            <select class="ep-sel" id="ep-pref-white">
+              ${(Core.PREFERRED_WHITE_OPENINGS || [{id:'any',label:'Any (Personality)'}]).map(o => `<option value="${o.id}" ${settings.preferredWhiteOpening === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="ep-field">
+            <label class="ep-lbl" for="ep-pref-black">Preferred Black Defense</label>
+            <select class="ep-sel" id="ep-pref-black">
+              ${(Core.PREFERRED_BLACK_OPENINGS || [{id:'any',label:'Any (Personality)'}]).map(o => `<option value="${o.id}" ${settings.preferredBlackOpening === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="ep-field">
             <label class="ep-lbl" for="ep-alt-source">Alt #1 Arrow Source</label>
             <select class="ep-sel" id="ep-alt-source">
               <option value="active" ${settings.altArrowSource === 'active' ? 'selected' : ''}>Active Elo</option>
@@ -2314,7 +2326,7 @@
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.0.0</div>
+          <div class="ep-about-sec">EvalPulse v4.0.1</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2362,7 +2374,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.0.0</span>
+        <span>v4.0.1</span>
       </div>
     </aside>
   `;
@@ -2961,8 +2973,19 @@
     if (currentSide === playerColor) {
       updateTurnBadge('you');
       const g = curGrid;
-      // Personality always picks from move 1 (opening detection stays informational in Position Info)
-      const picked = Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
+      // Prefer verified opening book theory (and user's preferred opening) while in book; fallback to personality
+      const prefOpening = playerColor === 'b' ? (settings.preferredBlackOpening || 'any') : (settings.preferredWhiteOpening || 'any');
+      const bookPick = (Core.pickBookVerifiedCandidate && lastParsedMoves.length <= 20)
+        ? Core.pickBookVerifiedCandidate(
+            list, g, lastOpeningNextMoves,
+            prefOpening !== 'any' ? 42 : 30,
+            settings.style, lastOpeningName || '',
+            { sideToMove: currentSide, preferredOpening: prefOpening, moves: lastParsedMoves }
+          )
+        : null;
+      const picked = bookPick
+        ? { cand: bookPick.cand, note: `${bookPick.preferred ? 'Preferred Book' : 'Book Theory'}: ${bookPick.bookSan}` }
+        : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
       if (!picked) return;
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);
@@ -3891,7 +3914,24 @@
       }
     };
   }
-  const pmSourceSel = $('ep-premove-source');
+  const prefWhiteSel = $('ep-pref-white');
+  if (prefWhiteSel) {
+    prefWhiteSel.onchange = e => {
+      settings.preferredWhiteOpening = e.target.value || 'any';
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+  const prefBlackSel = $('ep-pref-black');
+  if (prefBlackSel) {
+    prefBlackSel.onchange = e => {
+      settings.preferredBlackOpening = e.target.value || 'any';
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+
+    const pmSourceSel = $('ep-premove-source');
   if (pmSourceSel) {
     pmSourceSel.onchange = e => {
       settings.premoveSource = e.target.value === 'personality' ? 'personality' : 'max';
@@ -4023,7 +4063,11 @@
 
     const pmSel = $('ep-premove-source');
     if (pmSel) pmSel.value = settings.premoveSource === 'personality' ? 'personality' : 'max';
-    const altSel = $('ep-alt-source');
+    const pwSel = $('ep-pref-white');
+    if (pwSel) pwSel.value = settings.preferredWhiteOpening || 'any';
+    const pbSel = $('ep-pref-black');
+    if (pbSel) pbSel.value = settings.preferredBlackOpening || 'any';
+        const altSel = $('ep-alt-source');
     if (altSel) altSel.value = settings.altArrowSource === 'max' ? 'max' : 'active';
 
     root.querySelectorAll('.ep-style-card').forEach(c => {

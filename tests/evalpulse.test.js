@@ -30,7 +30,7 @@ function test(name, fn) {
   }
 }
 
-console.log('EvalPulse v4.0.0 Core & Regression Tests');
+console.log('EvalPulse v4.0.1 Core & Regression Tests');
 console.log('--------------------------------------');
 
 // 1. Pawn Promotion & Underpromotion Parsing
@@ -215,9 +215,9 @@ test('no removed autoplay/panic/review features remain in v3.5 sources', () => {
 });
 
 
-// 8. v4.0.0 Version & Pill Settings
-test('v4.0.0 version and draggable EP pill settings validate cleanly', () => {
-  assert.strictEqual(Core.VERSION, '4.0.0');
+// 8. v4.0.1 Version & Pill Settings
+test('v4.0.1 version and draggable EP pill settings validate cleanly', () => {
+  assert.strictEqual(Core.VERSION, '4.0.1');
   const d = Core.validateSettings({});
   assert.strictEqual(d.showPillReadout, true);
   assert.strictEqual(d.pillTopPct, 50);
@@ -324,7 +324,7 @@ test('extension manifest.json is valid MV3 and references existing files', () =>
   const extDir = path.join(__dirname, '..', 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3);
-  assert.strictEqual(manifest.version, '4.0.0');
+  assert.strictEqual(manifest.version, '4.0.1');
   assert.ok(fs.existsSync(path.join(extDir, manifest.action.default_popup)));
   for (const cs of manifest.content_scripts) {
     for (const jsFile of cs.js) {
@@ -587,7 +587,7 @@ test('v3.7.8 arrow colors, 3200 max best arrow, thin outlines, and README change
   assert.ok(sb.includes("addArrow(threat, col.threat, 'ep-arr-r', 9, true, 0.94, true)"), 'Threat arrow must have thin outline casing');
 
   const rm = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert.ok(rm.includes('v4.0.0') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
+  assert.ok(rm.includes('v4.0.1') && rm.includes('Stockfish-Verified Book Moves'), 'README changelog labels must be distinct');
 });
 
 test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged Alt #1', () => {
@@ -611,8 +611,8 @@ test('v3.8.0 L-shaped knight arrows, higher limits, flicker throttle, and merged
 
 test('v3.8.0 personality trait scoring and TakeTakeTake mid-game orientation lock', () => {
   assert.ok(Core.getPersonalityMaxGapCp(1800) > Core.getPersonalityMaxGapCp(2600));
-  assert.strictEqual(Core.getPersonalityMaxGapCp(2600), 45);
-  assert.strictEqual(Core.getPersonalityMaxGapCp(1800), 105);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(2600), 40);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1800), 95);
 
   // Build position where Tal prefers queen-side attacking capture near king and Karpov prefers quiet move
   const g = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -749,7 +749,7 @@ test('v3.9.3 opening transpositions, personality affinity, check/EP bonuses, and
   // 6. sidebar.js wires ownership guard & style-aware book call
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
   assert.ok(sb.includes('Core.isMoveOwnedBySide'), 'sidebar.js must guard arrow ownership');
-  assert.ok(!sb.includes('const bookPick ='), 'v3.9.4 removes opening book override so personalities take over from move 1');
+  assert.ok(sb.includes('Core.pickBookVerifiedCandidate('), 'v4.0.1 re-enables verified opening book theory selection');
   assert.ok(sb.includes('epSquare: fenState.epSquare'), 'sidebar.js must pass epSquare into pickPersonalityMove');
 });
 
@@ -780,8 +780,8 @@ test('v3.9.4 promo mate-in-2 premove fix, premove arrow, MultiPV 6, and personal
   assert.strictEqual(Core.sanitizeArrowColors({ premove: '#123456' }).premove, '#123456');
 
   // 4. Widened baseMaxGap and no duplicate isSquareAttacked in evalpulse-core.js
-  assert.strictEqual(Core.getPersonalityMaxGapCp(1400), 145);
-  assert.strictEqual(Core.getPersonalityMaxGapCp(1000), 195);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1400), 130);
+  assert.strictEqual(Core.getPersonalityMaxGapCp(1000), 170);
   const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/evalpulse-core.js'), 'utf8');
   const dupMatches = coreSrc.match(/function isSquareAttacked\(/g) || [];
   assert.strictEqual(dupMatches.length, 1, 'isSquareAttacked must only be defined once');
@@ -832,7 +832,7 @@ test('v3.9.7 MV3 Blob Worker fix, higher PC defaults, and PC vs mobile recommend
   assert.ok(sb.includes('PC Extension (WASM):') && sb.includes('Depth 16–20') && sb.includes('128–256 MB'), 'About legend must list recommended PC extension settings');
 });
 
-test('v4.0.0 MV3 Blob Worker #<wasmUrl> hash path, async error reporting, queued setOption, and same-origin postMessage', async () => {
+test('v4.0.1 MV3 Blob Worker #<wasmUrl> hash path, async error reporting, queued setOption, and same-origin postMessage', async () => {
   const fs = require('fs');
   const path = require('path');
   const vm = require('vm');
@@ -931,7 +931,7 @@ test('v4.0.0 MV3 Blob Worker #<wasmUrl> hash path, async error reporting, queued
   assert.strictEqual(postedToPage[0].targetOrigin, 'https://www.chess.com');
 });
 
-test('v4.0.0 syncControlsFromSettings() is defined and syncs all UI controls on import and init', () => {
+test('v4.0.1 syncControlsFromSettings() is defined and syncs all UI controls on import and init', () => {
   const fs = require('fs');
   const path = require('path');
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
@@ -951,7 +951,7 @@ test('v4.0.0 syncControlsFromSettings() is defined and syncs all UI controls on 
   assert.ok(importBlock.includes('if (running)') && importBlock.includes('syncBoardState(true)'), 'Import handler must restart active session');
 });
 
-test('v4.0.0 drawArrows redraws preserve maxBest, premoveMove, forcedMateSteps, and forcedMateStartNum', () => {
+test('v4.0.1 drawArrows redraws preserve maxBest, premoveMove, forcedMateSteps, and forcedMateStartNum', () => {
   const fs = require('fs');
   const path = require('path');
   const sb = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/assets/sidebar.js'), 'utf8');
@@ -975,7 +975,7 @@ test('v4.0.0 drawArrows redraws preserve maxBest, premoveMove, forcedMateSteps, 
   assert.ok(redrawBody.includes('activeArrows.maxBest') && redrawBody.includes('activeArrows.premoveMove') && redrawBody.includes('activeArrows.forcedMateStartNum'));
 });
 
-test('v4.0.0 parseMoveListText handles glued move numbers (1.e4 e5, 1...c5), Unicode figurines, and e.p.', () => {
+test('v4.0.1 parseMoveListText handles glued move numbers (1.e4 e5, 1...c5), Unicode figurines, and e.p.', () => {
   assert.deepStrictEqual(
     Core.parseMoveListText('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6'),
     ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6']
@@ -997,7 +997,7 @@ test('v4.0.0 parseMoveListText handles glued move numbers (1.e4 e5, 1...c5), Uni
   assert.strictEqual(Core.detectOpeningName(Core.parseMoveListText('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5')), 'Giuoco Piano');
 });
 
-test('v4.0.0 opening book transposition lookup, SAN disambiguation, and castling-through-check fix', () => {
+test('v4.0.1 opening book transposition lookup, SAN disambiguation, and castling-through-check fix', () => {
   // 1. Transposition opening name + next book moves
   const directQID = Core.detectOpeningName(['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6']);
   const retiQID = Core.detectOpeningName(['Nf3', 'Nf6', 'c4', 'e6', 'd4', 'b6']);
@@ -1069,7 +1069,7 @@ test('v4.0.0 opening book transposition lookup, SAN disambiguation, and castling
   assert.ok(coreSrc.includes('function ensureOpeningBookBuilt()'), 'OPENING_BOOK should compile lazily');
 });
 
-test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66, About/README labels, and CI release isolation', () => {
+test('v4.0.1 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 67, About/README labels, and CI release isolation', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.join(__dirname, '..');
@@ -1094,7 +1094,7 @@ test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66
   assert.strictEqual(hm('', 'chess.com'), false);
 
   // MainActivity.kt bounds, APP_VERSION, error callback, onResume, quit under lock
-  assert.ok(kt.includes('private const val APP_VERSION = "4.0.0"'));
+  assert.ok(kt.includes('private const val APP_VERSION = "4.0.1"'));
   assert.ok(kt.includes('depth.coerceIn(1, 30)'));
   assert.ok(kt.includes('multiPv.coerceIn(1, 6)'));
   assert.ok(kt.includes('threads.coerceIn(1, 8)'));
@@ -1106,10 +1106,10 @@ test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66
 
   // Manifest Firefox strict_min_version & build.gradle.kts versionCode/versionName
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'extension/manifest.json'), 'utf8'));
-  assert.strictEqual(manifest.version, '4.0.0');
+  assert.strictEqual(manifest.version, '4.0.1');
   assert.strictEqual(manifest.browser_specific_settings.gecko.strict_min_version, '128.0');
   const gradle = fs.readFileSync(path.join(root, 'app/build.gradle.kts'), 'utf8');
-  assert.ok(gradle.includes('versionCode = 66') && gradle.includes('versionName = "4.0.0"'));
+  assert.ok(gradle.includes('versionCode = 67') && gradle.includes('versionName = "4.0.1"'));
 
   // WebGL canvas guard in webgl-preserve.js & TakeTakeTakeAdapter
   const wp = fs.readFileSync(path.join(root, 'extension/webgl-preserve.js'), 'utf8');
@@ -1121,7 +1121,7 @@ test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66
   assert.ok(sb.includes("IS_EXT_SHIM ? 'Stockfish 16 WASM' : 'Stockfish 19'"));
   assert.ok(!sb.includes('Threads (1–4)') && !sb.includes('Hash (16–256 MB)'));
   const rm = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  assert.ok(rm.includes('v4.0.0') && rm.includes('Stockfish 16 WASM') && rm.includes('Stockfish 19'));
+  assert.ok(rm.includes('v4.0.1') && rm.includes('Stockfish 16 WASM') && rm.includes('Stockfish 19'));
   assert.ok(rm.includes('16–512 MB') && rm.includes('1–8'));
 
   // Sidebar watchdog, lowerbound/upperbound guard, message source check, resume hook, empty bestmove fallback
@@ -1138,6 +1138,40 @@ test('v4.0.0 hostMatches, Android bounds/lifecycle, Firefox 128+, versionCode 66
   assert.ok(wf.includes('if: always()') && wf.includes('rm -f release.keystore'));
   assert.ok(wf.includes('permissions:\n  contents: read'));
   assert.ok(wf.includes('release:\n    needs: build') && wf.includes("startsWith(github.ref, 'refs/tags/v')"));
+});
+
+
+test('v4.0.1 wires pickBookVerifiedCandidate, adds preferred openings, PC <1320 node cap, and proportional personality gap', () => {
+  const root = path.resolve(__dirname, '..');
+  const sb = fs.readFileSync(path.join(root, 'app/src/main/assets/sidebar.js'), 'utf8');
+  assert.ok(sb.includes('Core.pickBookVerifiedCandidate('), 'sidebar.js must call Core.pickBookVerifiedCandidate()');
+  assert.ok(sb.includes('id="ep-pref-white"') && sb.includes('id="ep-pref-black"'), 'Preferred opening dropdowns missing');
+  assert.ok(sb.includes('settings.preferredWhiteOpening') && sb.includes('settings.preferredBlackOpening'));
+
+  const validated = Core.validateSettings({ preferredWhiteOpening: 'london', preferredBlackOpening: 'caro_kann' });
+  assert.strictEqual(validated.preferredWhiteOpening, 'london');
+  assert.strictEqual(validated.preferredBlackOpening, 'caro_kann');
+  const fallback = Core.validateSettings({ preferredWhiteOpening: 'bogus', preferredBlackOpening: 'nope' });
+  assert.strictEqual(fallback.preferredWhiteOpening, 'any');
+  assert.strictEqual(fallback.preferredBlackOpening, 'any');
+
+  // PC extension <1320 Elo uses calibrated go nodes fallback instead of clamping to 1320
+  const br = fs.readFileSync(path.join(root, 'extension/stockfish-bridge.js'), 'utf8');
+  assert.ok(br.includes('safeElo >= 1320') && br.includes('go nodes ${nodes}'), 'PC bridge must handle <1320 via go nodes');
+
+  // Caro-Kann sub-variations
+  assert.ok((Core.detectOpeningName(['e4','c6','d4','d5','e5','Bf5','Nf3','e6','Be2','c5','Be3']) || '').includes('Short Variation'));
+  assert.ok((Core.detectOpeningName(['e4','c6','d4','d5','e5','Bf5','h4','h5','Bd3','Bxd3','Qxd3','e6']) || '').includes('Tal Variation'));
+  assert.ok((Core.detectOpeningName(['e4','c6','d4','d5','Nc3','dxe4','Nxe4','Nf6','Ng5','h6','Nxf7']) || '').includes('Alien Gambit'));
+
+  // Preferred opening on ply 0 picks e4 for White 'e4' preference
+  const startGrid = Core.createStartGrid();
+  const ply0Pick = Core.pickBookVerifiedCandidate(
+    [{ move: 'd2d4', cp: 32, mate: null }, { move: 'e2e4', cp: 26, mate: null }],
+    startGrid, [], 42, 'best', '',
+    { sideToMove: 'w', preferredOpening: 'e4', moves: [] }
+  );
+  assert.ok(ply0Pick && ply0Pick.cand.move === 'e2e4' && ply0Pick.preferred, 'Preferred White 1. e4 should select e2e4');
 });
 
 Promise.all(pendingTests).then(() => {

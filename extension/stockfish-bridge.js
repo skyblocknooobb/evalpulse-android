@@ -215,9 +215,17 @@
 
     if (isMaxElo || safeElo >= 3200) {
       cmds.push('setoption name UCI_LimitStrength value false');
-    } else {
+    } else if (safeElo >= 1320) {
       cmds.push('setoption name UCI_LimitStrength value true');
       cmds.push(`setoption name UCI_Elo value ${Math.max(1320, Math.min(3190, safeElo))}`);
+    } else {
+      // Stockfish UCI_Elo floor is 1320; use calibrated node cap for 800-1319 (mirrors MainActivity.kt)
+      const ratio = Math.max(0, Math.min(1, (safeElo - 800) / (1320 - 800)));
+      const nodes = Math.round(60 + ratio * ratio * 1400);
+      cmds.push('setoption name UCI_LimitStrength value false');
+      cmds.push(`position fen ${fen}`);
+      cmds.push(`go nodes ${nodes}`);
+      return cmds;
     }
 
     cmds.push(`position fen ${fen}`);

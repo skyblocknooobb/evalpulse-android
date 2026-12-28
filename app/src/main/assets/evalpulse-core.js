@@ -12,6 +12,37 @@
     n: { code: 'n', symbol: 'N', name: 'Knight' }
   };
 
+  const PREFERRED_WHITE_OPENINGS = [
+    { id: 'any', label: 'Any (Personality)', firstMove: null, match: [] },
+    { id: 'e4', label: "1. e4 (King's Pawn)", firstMove: 'e4', match: ['e4'] },
+    { id: 'd4', label: "1. d4 (Queen's Pawn)", firstMove: 'd4', match: ['d4'] },
+    { id: 'c4', label: '1. c4 (English)', firstMove: 'c4', match: ['c4'] },
+    { id: 'Nf3', label: '1. Nf3 (Réti)', firstMove: 'Nf3', match: ['Nf3'] },
+    { id: 'italian', label: 'Italian Game', firstMove: 'e4', match: ['Italian', 'Giuoco Piano', 'Evans', 'Two Knights'] },
+    { id: 'ruy_lopez', label: 'Ruy Lopez', firstMove: 'e4', match: ['Ruy Lopez', 'Spanish'] },
+    { id: 'scotch', label: 'Scotch Game', firstMove: 'e4', match: ['Scotch'] },
+    { id: 'vienna', label: 'Vienna Game', firstMove: 'e4', match: ['Vienna'] },
+    { id: 'london', label: 'London System', firstMove: 'd4', match: ['London'] },
+    { id: 'queens_gambit', label: "Queen's Gambit", firstMove: 'd4', match: ["Queen's Gambit"] },
+    { id: 'alien_gambit', label: 'Alien / Caro-Kann Gambit', firstMove: 'e4', match: ['Alien', 'Caro-Kann', 'Fantasy'] }
+  ];
+
+  const PREFERRED_BLACK_OPENINGS = [
+    { id: 'any', label: 'Any (Personality)', match: [] },
+    { id: 'caro_kann', label: 'Caro-Kann Defense', match: ['Caro-Kann', 'Alien', 'Martian'] },
+    { id: 'sicilian', label: 'Sicilian Defense', match: ['Sicilian'] },
+    { id: 'french', label: 'French Defense', match: ['French'] },
+    { id: 'scandinavian', label: 'Scandinavian Defense', match: ['Scandinavian'] },
+    { id: 'petrov', label: 'Petrov Defense', match: ['Petrov', 'Russian'] },
+    { id: 'pirc', label: 'Pirc / Modern Defense', match: ['Pirc', 'Modern'] },
+    { id: 'kings_indian', label: "King's Indian Defense", match: ["King's Indian"] },
+    { id: 'qgd', label: "Queen's Gambit Declined", match: ["Queen's Gambit Declined", 'QGD'] },
+    { id: 'slav', label: 'Slav Defense', match: ['Slav'] }
+  ];
+
+  const VALID_PREF_WHITE = new Set(PREFERRED_WHITE_OPENINGS.map(o => o.id));
+  const VALID_PREF_BLACK = new Set(PREFERRED_BLACK_OPENINGS.map(o => o.id));
+
   const PERSONALITIES = [
     {
       id: 'best',
@@ -138,6 +169,8 @@
       eloMax,
       altArrowSource: src.altArrowSource === 'max' ? 'max' : 'active',
       showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
+      preferredWhiteOpening: VALID_PREF_WHITE.has(src.preferredWhiteOpening) ? src.preferredWhiteOpening : 'any',
+      preferredBlackOpening: VALID_PREF_BLACK.has(src.preferredBlackOpening) ? src.preferredBlackOpening : 'any',
       arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
@@ -501,7 +534,7 @@
       let note = '';
 
       if (p.id === 'tal') {
-        mult = 1.65;
+        mult = 1.45;
         if (drop > baseMaxGap * mult) continue;
         if (isSacrifice) bonus += 85;
         if (isCap) bonus += 42 + capVal * 8;
@@ -512,7 +545,7 @@
         if (pc === 'q' || pc === 'n' || pc === 'b') bonus += 18;
         note = isSacrifice ? 'Tal: Sharp sacrifice' : (nearEnemyKing ? 'Tal: Attacking king zone' : (isCheck ? 'Tal: Forcing check' : (isCap ? 'Tal: Forcing tactical shot' : 'Tal: Sharp initiative')));
       } else if (p.id === 'kasparov') {
-        mult = 1.35;
+        mult = 1.30;
         if (drop > baseMaxGap * mult) continue;
         if (isCoreCenter) bonus += 56;
         else if (isCenter) bonus += 38;
@@ -522,7 +555,7 @@
         if (pc === 'r' || pc === 'q' || isPromo) bonus += 28;
         note = isCoreCenter ? 'Kasparov: Central dominance' : 'Kasparov: Dynamic initiative';
       } else if (p.id === 'magnus') {
-        mult = 0.95;
+        mult = 0.85;
         if (drop > baseMaxGap * mult) continue;
         if (isCoreCenter) bonus += 42;
         else if (isCenter) bonus += 26;
@@ -532,7 +565,7 @@
         if (developsMinor) bonus += 20;
         note = (isCap && matAhead >= 1 && capVal >= 3) ? 'Magnus: Simplifying trade' : (isCastle ? 'Magnus: King safety first' : 'Magnus: Endgame squeeze');
       } else if (p.id === 'fischer') {
-        mult = 0.90;
+        mult = 0.85;
         if (drop > baseMaxGap * mult) continue;
         if (isCoreCenter) bonus += 58;
         else if (isCenter) bonus += 38;
@@ -541,7 +574,7 @@
         if (isCastle) bonus += 34;
         note = developsMinor ? 'Fischer: Active development' : 'Fischer: Classical central play';
       } else if (p.id === 'karpov') {
-        mult = 1.05;
+        mult = 1.00;
         if (drop > baseMaxGap * mult) continue;
         if (!isCap) bonus += 54;
         if (isCoreCenter) bonus += 34;
@@ -551,7 +584,7 @@
         if (developsMinor) bonus += 18;
         note = !isCap ? 'Karpov: Prophylactic restriction' : 'Karpov: Clean positional trade';
       } else if (p.id === 'trickster') {
-        mult = 1.55;
+        mult = 1.45;
         if (drop > baseMaxGap * mult) continue;
         if (isSacrifice) bonus += 54;
         if (pc === 'n') bonus += 68;
@@ -561,7 +594,7 @@
         if (isCap) bonus += 18 + capVal * 4;
         note = isSacrifice ? 'Trickster: Tactical bait' : (pc === 'n' ? 'Trickster: Tricky knight jump' : 'Trickster: Practical complications');
       } else if (p.id === 'bullet') {
-        mult = 1.40;
+        mult = 1.30;
         if (drop > baseMaxGap * mult) continue;
         if (isCap) bonus += 50 + capVal * 8;
         if (isCheck) bonus += 32;
@@ -570,7 +603,7 @@
         if (developsMinor) bonus += 20;
         note = 'Bullet: Fast forcing tempo';
       } else {
-        mult = 1.15;
+        mult = 1.10;
         if (drop > baseMaxGap * mult) continue;
         if (isCastle) bonus += 50;
         if (developsMinor) bonus += 42;
@@ -579,7 +612,11 @@
         note = isCastle ? 'Human: Safe castling' : 'Human: Natural development';
       }
 
-      const scored = c.cp + bonus - (i === 0 ? 0 : 4);
+      // Proportional 0..1 trait scaling bounded inside allowed Elo gap (prevents huge cp bonuses from swamping eval)
+      const effectiveGap = Math.max(15, Math.round(baseMaxGap * mult));
+      const clampedTrait = Math.max(0, Math.min(1, bonus / 120));
+      const scaledBonus = Math.round(clampedTrait * effectiveGap * 0.78);
+      const scored = c.cp + scaledBonus - (i === 0 ? 0 : 4);
       if (scored > best.score) {
         const deltaNote = (i > 0 && drop > 0) ? `${note} (-${drop} cp)` : note;
         best = { cand: c, score: scored, note: deltaNote };
@@ -1084,22 +1121,76 @@
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5", "Caro-Kann Defense \u00b7 Alien Setup"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6", "Caro-Kann Defense \u00b7 Alien Setup"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7", "Caro-Kann Defense \u00b7 Alien Gambit"],
-    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7", "Caro-Kann Defense \u00b7 Karpov Variation"],
-    ["e4 c6 d4 d5 exd5 cxd5 c4", "Caro-Kann Defense \u00b7 Panov Attack"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Bc4+", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7 Bd3 Bxd3 Qxd3", "Caro-Kann Defense · Classical Mainline"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 e6", "Caro-Kann Defense · Classical"],
+    ["e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3", "Caro-Kann Defense · Short Variation"],
+    ["e4 c6 d4 d5 e5 Bf5 h4 h5 Bd3 Bxd3 Qxd3 e6", "Caro-Kann Defense · Tal Variation"],
+    ["e4 c6 d4 d5 e5 Bf5 Nc3 e6 g4 Bg6 Nge2", "Caro-Kann Defense · Bayonet Attack"],
+    ["e4 c6 d4 d5 e5 Bf5 c3 e6", "Caro-Kann Defense · Advance Solid"],
+    ["e4 c6 d4 d5 e5 c5", "Caro-Kann Defense · Botvinnik-Carls"],
+    ["e4 c6 d4 d5 exd5 cxd5 c4", "Caro-Kann Defense · Panov-Botvinnik Attack"],
+    ["e4 c6 d4 d5 exd5 cxd5 Bd3", "Caro-Kann Defense · Exchange Variation"],
+    ["e4 c6 d4 d5 exd5 cxd5 c3", "Caro-Kann Defense · Exchange Solid"],
+    ["e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3 exd4 Bc4", "Caro-Kann Defense · Fantasy Mainline"],
+    ["e4 c6 d4 d5 f3 e6", "Caro-Kann Defense · Fantasy Closed"],
+    ["e4 c6 d4 d5 Nd2 dxe4 Nxe4", "Caro-Kann Defense · Modern"],
+    ["e4 c6 d4 d5 e5 Bf5 Nf3 e6 c3", "Caro-Kann Defense · Advance Classical"],
+    ["e4 c6 c4 d5 cxd5 cxd5 exd5 Nf6", "Caro-Kann Defense · Panov Accelerated"],
+    ["e4 c6 Ne2", "Caro-Kann Defense · Two Knights"],
+    ["e4 c6 Nf3 d5 Nc3", "Caro-Kann Defense · Two Knights Attack"],
+    ["e4 c6 Nf3 d5 Nc3 dxe4 Nxe4 Nf6", "Caro-Kann Defense · Two Knights"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 Bf5", "Caro-Kann Defense · Alien Declined"],
+    ["e4 c6 d4 d5 e5 Bf5 c4 e6 Nc3", "Caro-Kann Defense · Van der Wiel"],
+    ["e4 c6 d4 d5 Nc3 dxe4 f3", "Caro-Kann Defense · Rasa-Studier Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 h6", "Caro-Kann Defense · Modern h6"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7", "Caro-Kann Defense · Karpov Variation"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Ng5", "Caro-Kann Defense · Karpov Smyslov"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Bc4", "Caro-Kann Defense · Karpov Attack"],
+    ["e4 c6 d4 d5 e5 Bf5 Nd2", "Caro-Kann Defense · Short Setup"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 e6", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5", "Two Knights Defense · Polerio"],
+    ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7", "Two Knights Defense · Fried Liver Attack"],
+    ["e4 e5 Nf3 Nc6 Bc4 Nf6 d3", "Italian Game · Two Knights Modern"],
+    ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3", "Italian Game · Giuoco Pianissimo"],
+    ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4", "Italian Game · Evans Gambit"],
+    ["e4 c5 Bc4", "Sicilian Defense · Hillbilly Attack"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qa5", "Scandinavian Defense · Main Line"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qd6", "Scandinavian Defense · Gubinsky-Melts"],
+    ["e4 d5 exd5 Qxd5 Nc3 Qd8", "Scandinavian Defense · Classical Retreat"],
+    ["e4 d5 exd5 Nf6", "Scandinavian Defense · Modern Variation"],
+    ["e4 e6 d4 d5 Nc3 Nf6", "French Defense · Classical Variation"],
+    ["e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3", "French Defense · Advance Variation"],
+    ["e4 e5 f4 exf4 Nf3", "King's Gambit Accepted"],
+    ["e4 e5 Nc3 Nf6 f4", "Vienna Gambit"],
+    ["e4 e5 Nc3 Nc6 Bc4", "Vienna Game · Stanley Variation"],
+    ["e4 e5 Nf3 Nf6 Nxe5 Nxe4", "Petrov Defense · Stafford Gambit"],
+    ["e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4", "Petrov Defense · Classical"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6", "Caro-Kann Defense · Classical Mainline"],
+    ["e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3", "Caro-Kann Defense · Fantasy"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 f4", "Caro-Kann Defense · Classical f4"],
+    ["d4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Be2", "London System · King's Indian Setup"],
+    ["d4 d5 c4 e6 Nc3 Nf6 Bg5", "Queen's Gambit Declined · Orthodox"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Bc4+ e6", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 Kg8", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 Be6", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7", "Caro-Kann Defense · Classical"],
+    ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 e5", "Italian Game · Greco Attack"],
+    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 c5", "Caro-Kann Defense · Alien Gambit"],
+    ["e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 Qb6", "Caro-Kann Defense · Short Qb6"],
+    ["e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6", "Ruy Lopez · Closed Main Line"],
+    ["e4 c6 d4 d5 e5 Bf5 g4 Bd7", "Caro-Kann Defense · Advance Tal Setup"],
     ["e4 c6 d4 d5 f3", "Caro-Kann Defense \u00b7 Fantasy Variation"],
     ["e4 c6 d4 d5 e5 Bf5", "Caro-Kann Defense \u00b7 Advance"],
     ["e4 c6 d4 d5 e5 Bf5 Nf3", "Caro-Kann Defense \u00b7 Advance Short"],
     ["e4 c6 d4 d5 e5 Bf5 h4", "Caro-Kann Defense \u00b7 Advance Tal"],
     ["e4 e5 Nf3 Nf6 Nxe5 Nc6", "Stafford Gambit"],
-    ["e4 e5 Nc3 Nf6 f4", "Vienna Gambit"],
-    ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4", "Evans Gambit"],
     ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5", "Two Knights \u00b7 Main Line"],
-    ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7", "Fried Liver Attack"],
     ["e4 c5 Nf3 Nc6 Bb5", "Sicilian Defense \u00b7 Rossolimo"],
     ["e4 c5 Nf3 d6 Bb5+", "Sicilian Defense \u00b7 Moscow"],
     ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5", "Sicilian Najdorf \u00b7 Main Line"],
     ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3", "Sicilian Najdorf \u00b7 English Attack"],
-    ["e4 d5 exd5 Nf6", "Scandinavian Defense \u00b7 Modern"],
     ["e4 d5 exd5 Nf6 d4 Bg4", "Scandinavian Defense \u00b7 Portuguese"],
     ["d4 e5", "Englund Gambit"],
     ["d4 Nf6 c4 g6 Nc3 Bg7 e4", "King's Indian Defense \u00b7 Main Line"],
@@ -1109,7 +1200,6 @@
     ["d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3", "Semi-Slav \u00b7 Meran Setup"],
     ["d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 Bg5", "Semi-Slav \u00b7 Botvinnik / Anti-Moscow"],
     ["e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7", "Ruy Lopez \u00b7 Closed"],
-    ["e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6", "Ruy Lopez \u00b7 Closed Mainline"],
     ["e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O", "Ruy Lopez \u00b7 Marshall Attack Setup"],
     ["e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5", "Ruy Lopez \u00b7 Marshall Attack"],
     ["e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4", "Ruy Lopez \u00b7 Berlin Defense"],
@@ -1117,16 +1207,11 @@
     ["e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O", "Ruy Lopez \u00b7 Exchange Variation"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5", "Italian Game \u00b7 Evans Gambit Accepted"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+", "Italian Game \u00b7 Giuoco Piano"],
-    ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3", "Italian Game \u00b7 Giuoco Pianissimo"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d3 d6", "Italian Game \u00b7 Giuoco Pianissimo"],
-    ["e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5", "Two Knights \u00b7 Mainline"],
-    ["e4 e5 Nf3 Nc6 Bc4 Nf6 d3", "Two Knights \u00b7 Quiet Line"],
     ["e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6", "Scotch Game \u00b7 Mieses Variation"],
     ["e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5", "Scotch Game \u00b7 Classical"],
-    ["e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4", "Petrov Defense \u00b7 Classical"],
     ["e4 e5 Nf3 Nf6 d4 Nxe4 Bd3 d5 Nxe5", "Petrov Defense \u00b7 Steinitz Attack"],
     ["e4 e5 Nc3 Nf6 Bc4 Nxe4", "Vienna Game \u00b7 Frankenstein-Dracula"],
-    ["e4 e5 f4 exf4 Nf3", "King's Gambit Accepted"],
     ["e4 e5 f4 d5", "King's Gambit \u00b7 Falkbeer Countergambit"],
     ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2", "Sicilian \u00b7 Najdorf Opocensky"],
     ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6", "Sicilian \u00b7 Dragon Yugoslav Attack"],
@@ -1136,16 +1221,12 @@
     ["e4 c5 Nc3 Nc6 f4", "Sicilian \u00b7 Grand Prix Attack"],
     ["e4 c5 Nc3 Nc6 g3", "Sicilian \u00b7 Closed Variation"],
     ["e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3", "French \u00b7 Winawer Mainline"],
-    ["e4 e6 d4 d5 Nc3 Nf6", "French Defense \u00b7 Classical"],
     ["e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7 e5 Nfd7", "French \u00b7 Classical Steinitz"],
-    ["e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3", "French Defense \u00b7 Advance"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7", "Caro-Kann \u00b7 Classical Mainline"],
     ["e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5", "Caro-Kann \u00b7 Advance Short"],
     ["e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3", "Caro-Kann \u00b7 Exchange"],
     ["e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3", "Caro-Kann \u00b7 Panov Attack"],
     ["e4 c6 d4 d5 f3 dxe4 fxe4 e5", "Caro-Kann \u00b7 Fantasy Mainline"],
-    ["e4 c6 Nf3 d5 Nc3", "Caro-Kann \u00b7 Two Knights Attack"],
-    ["d4 d5 c4 e6 Nc3 Nf6 Bg5", "Queen's Gambit Declined \u00b7 Classical"],
     ["d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5", "Queen's Gambit Declined \u00b7 Exchange"],
     ["d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7", "Queen's Gambit Declined \u00b7 Tartakower Setup"],
     ["d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5", "Queen's Gambit Accepted \u00b7 Mainline"],
@@ -1166,7 +1247,6 @@
     ["c4 Nf6 Nc3 e6 e4", "English Opening \u00b7 Flohr-Mikenas"],
     ["Nf3 d5 g3 Nf6 Bg2 c6 O-O", "R\u00e9ti / King's Indian Attack"],
     ["Nf3 d5 c4 d4", "R\u00e9ti Opening \u00b7 Advance"],
-    ["e4 d5 exd5 Qxd5 Nc3 Qa5", "Scandinavian Defense \u00b7 Mainline"],
     ["e4 d5 exd5 Nf6 d4 Nxd5", "Scandinavian Defense \u00b7 Modern"],
     ["e4 g6 d4 Bg7 Nc3 d6", "Modern Defense"],
     ["e4 Nf6 e5 Nd5 d4 d6", "Alekhine Defense"],
@@ -1245,22 +1325,15 @@
     ["e4 d6 d4 Nf6 Nc3 g6 Be3", "Pirc \u00b7 150 Attack"],
     ["e4 d6 d4 Nf6 Nc3 g6 Bg5", "Pirc \u00b7 Byrne Variation"],
     ["e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3", "Scandinavian \u00b7 Qa5 Mainline"],
-    ["e4 d5 exd5 Qxd5 Nc3 Qd6", "Scandinavian \u00b7 Gubinsky-Melts"],
-    ["e4 d5 exd5 Qxd5 Nc3 Qd8", "Scandinavian \u00b7 Retreat"],
     ["e4 d5 exd5 Nf6 d4 Nxd5 Nf3", "Scandinavian \u00b7 Modern Mainline"],
     ["e4 d5 exd5 Nf6 c4", "Scandinavian \u00b7 Icelandic/Panov"],
-    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7 Bd3 Bxd3 Qxd3", "Caro-Kann \u00b7 Classical Mainline"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Nf3 Ngf6 Nxf6+ Nxf6", "Caro-Kann \u00b7 Karpov Variation"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Nxf6+ exf6 c3 Bd6", "Caro-Kann \u00b7 Tartakower"],
     ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7", "Caro-Kann \u00b7 Alien Gambit"],
-    ["e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3", "Caro-Kann \u00b7 Advance Short Mainline"],
     ["e4 c6 d4 d5 e5 Bf5 h4 h5", "Caro-Kann \u00b7 Advance Tal"],
-    ["e4 c6 d4 d5 e5 Bf5 Nc3 e6 g4 Bg6 Nge2", "Caro-Kann \u00b7 Advance Bayonet"],
-    ["e4 c6 d4 d5 e5 c5", "Caro-Kann \u00b7 Botvinnik-Carls"],
     ["e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 Nc6", "Caro-Kann \u00b7 Panov Mainline"],
     ["e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 g6", "Caro-Kann \u00b7 Panov Fianchetto"],
     ["e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6", "Caro-Kann \u00b7 Exchange Mainline"],
-    ["e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3", "Caro-Kann \u00b7 Fantasy Mainline"],
     ["e4 c6 d4 d5 Nd2", "Caro-Kann \u00b7 Classical Move Order"],
     ["e4 c6 Nf3 d5 Nc3 dxe4 Nxe4", "Caro-Kann \u00b7 Two Knights"],
     ["e4 c6 Nf3 d5 Nc3 Bg4", "Caro-Kann \u00b7 Two Knights Bg4"],
@@ -1346,7 +1419,6 @@
     ["e4 e5 Nf3 d6 d4 Nf6", "Philidor Defense \u00b7 Nimzowitsch"],
     ["e4 e5 Nf3 d5", "Elephant Gambit"],
     ["e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3", "Petrov \u00b7 Classical Mainline"],
-    ["e4 e5 Nf3 Nf6 Nxe5 Nxe4", "Petrov \u00b7 Cochrane Setup"],
     ["e4 e5 Nf3 Nf6 d4 Nxe4 Bd3 d5 Nxe5 Bd6", "Petrov \u00b7 Steinitz"],
     ["e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5", "Four Knights \u00b7 Spanish"],
     ["e4 e5 Nf3 Nc6 Nc3 Nf6 d4", "Four Knights \u00b7 Scotch"],
@@ -1357,7 +1429,6 @@
     ["e4 e5 Nf3 Nc6 d4 exd4 Bc4", "Scotch Gambit"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 O-O d6 c3", "Italian \u00b7 Giuoco Pianissimo"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2", "Italian \u00b7 Giuoco Piano"],
-    ["e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 e5", "Italian \u00b7 Greco Attack"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d4", "Italian \u00b7 Max Lange Setup"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4", "Italian \u00b7 Evans Gambit Mainline"],
     ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bb6", "Italian \u00b7 Evans Gambit Declined"],
@@ -1466,7 +1537,6 @@
     ["e4 c5 d4 cxd4 c3 dxc3 Nxc3", "Sicilian \u00b7 Smith-Morra Gambit"],
     ["e4 e6 d4 d5 Nd2 c5 exd5 exd5", "French \u00b7 Tarrasch Open"],
     ["e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7", "French \u00b7 Classical"],
-    ["e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6", "Caro-Kann \u00b7 Classical Mainline"],
     ["e4 c6 Nc3 d5 Nf3 Bg4 h3", "Caro-Kann \u00b7 Two Knights"],
     ["d4 d5 c4 e6 Nc3 Nf6 Nf3 Bb4", "Queen's Gambit Declined \u00b7 Ragozin"],
     ["d4 Nf6 Bg5 Ne4 Bf4", "Trompowsky \u00b7 Mainline"],
@@ -1490,9 +1560,19 @@
   function ensureOpeningBookBuilt() {
     if (OPENING_BOOK_BUILT) return;
     OPENING_BOOK_BUILT = true;
-    for (let i = 0; i < OPENING_BOOK.length; i++) {
-      const lineName = OPENING_BOOK[i][1];
-      const toks = String(OPENING_BOOK[i][0] || '').trim().split(/\s+/).map(normalizeSanToken).filter(Boolean);
+    const extraBook = (typeof globalThis !== 'undefined' && Array.isArray(globalThis.EVALPULSE_EXTRA_OPENINGS))
+      ? globalThis.EVALPULSE_EXTRA_OPENINGS
+      : [];
+    const allLines = extraBook.length ? OPENING_BOOK.concat(extraBook) : OPENING_BOOK;
+    const seenLineKeys = new Set();
+    for (let i = 0; i < allLines.length; i++) {
+      const entry = allLines[i];
+      if (!entry || entry.length < 2) continue;
+      const lineKey = String(entry[0] || '').trim();
+      if (!lineKey || seenLineKeys.has(lineKey)) continue;
+      seenLineKeys.add(lineKey);
+      const lineName = entry[1];
+      const toks = lineKey.split(/\s+/).map(normalizeSanToken).filter(Boolean);
       for (let j = 0; j < toks.length - 1; j++) {
         const pref = toks.slice(0, j + 1).join(' ');
         const nxt = toks[j + 1];
@@ -1696,27 +1776,61 @@
     return `${pl.toUpperCase()}${disambig}${isCap ? 'x' : ''}${toSq}`;
   }
 
-  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28, style = 'best', openingName = '') {
-    if (!Array.isArray(list) || !list.length || !grid || !Array.isArray(bookNextMoves) || !bookNextMoves.length) {
+  function getPreferredOpeningSpec(prefId, side) {
+    const arr = side === 'b' ? PREFERRED_BLACK_OPENINGS : PREFERRED_WHITE_OPENINGS;
+    return arr.find(o => o.id === prefId) || arr[0];
+  }
+
+  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28, style = 'best', openingName = '', opts = null) {
+    if (!Array.isArray(list) || !list.length || !grid) {
       return null;
     }
-    const cleanBook = new Set(bookNextMoves.map(normalizeSanToken).filter(Boolean));
-    if (!cleanBook.size) return null;
+    const side = (opts && (opts.sideToMove === 'w' || opts.sideToMove === 'b')) ? opts.sideToMove : 'w';
+    const prefId = (opts && opts.preferredOpening) ? String(opts.preferredOpening) : 'any';
+    const prefSpec = getPreferredOpeningSpec(prefId, side);
+    const parsedMoves = (opts && Array.isArray(opts.moves)) ? opts.moves : [];
     const topCp = list[0].cp;
+    const topMate = list[0].mate;
+
+    const cleanBook = new Set(Array.isArray(bookNextMoves) ? bookNextMoves.map(normalizeSanToken).filter(Boolean) : []);
+    // If at ply 0 and White has a preferred opening, allow its first move even without bookNextMoves
+    if (side === 'w' && parsedMoves.length === 0 && prefSpec.firstMove) {
+      cleanBook.add(normalizeSanToken(prefSpec.firstMove));
+    }
+    if (!cleanBook.size && prefSpec.id === 'any') return null;
+
     let bestPick = null;
     let bestScore = -Infinity;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (!c || (topCp - c.cp) > maxDropCp) continue;
+      if (!c) continue;
+      if (topMate !== null && topMate > 0 && (c.mate === null || c.mate <= 0)) continue;
+      if (c.mate !== null && c.mate < 0 && (topMate === null || topMate >= 0)) continue;
+      if ((topCp - c.cp) > maxDropCp) continue;
+
       const simple = uciToSimpleSan(grid, c.move);
       if (!simple) continue;
       const normSimple = normalizeSanToken(simple);
-      if (!cleanBook.has(normSimple)) continue;
-      const matchedSan = normSimple;
-      const affinity = getOpeningAffinityScore(style, openingName, matchedSan);
-      const score = c.cp + affinity * 12;
+      const inBook = cleanBook.has(normSimple);
+
+      let matchesPreferred = false;
+      if (prefSpec.id !== 'any') {
+        if (side === 'w' && parsedMoves.length === 0 && prefSpec.firstMove && normSimple === normalizeSanToken(prefSpec.firstMove)) {
+          matchesPreferred = true;
+        } else {
+          const nextName = detectOpeningName(parsedMoves.concat([normSimple])) || '';
+          if (nextName && prefSpec.match.some(kw => nextName.toLowerCase().includes(kw.toLowerCase()))) {
+            matchesPreferred = true;
+          }
+        }
+      }
+
+      if (!inBook && !matchesPreferred) continue;
+      const affinity = getOpeningAffinityScore(style, openingName, normSimple);
+      const prefBoost = matchesPreferred ? 38 : 0;
+      const score = c.cp + affinity * 12 + prefBoost;
       if (!bestPick || score > bestScore) {
-        bestPick = { cand: c, bookSan: matchedSan };
+        bestPick = { cand: c, bookSan: normSimple, preferred: matchesPreferred };
         bestScore = score;
       }
     }
@@ -2042,11 +2156,11 @@
 
   function getPersonalityMaxGapCp(elo) {
     const e = Math.max(600, Math.min(3200, Number(elo) || 1600));
-    if (e >= 2600) return 45;
-    if (e >= 2200) return 70;
-    if (e >= 1800) return 105;
-    if (e >= 1400) return 145;
-    return 195;
+    if (e >= 2600) return 40;
+    if (e >= 2200) return 65;
+    if (e >= 1800) return 95;
+    if (e >= 1400) return 130;
+    return 170;
   }
 
   function detectOrientationFromLuminance(topAvg, bottomAvg, minDelta = 4) {
@@ -2059,10 +2173,12 @@
   }
 
   const api = {
-    VERSION: '4.0.0',
+    VERSION: '4.0.1',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
+    PREFERRED_WHITE_OPENINGS,
+    PREFERRED_BLACK_OPENINGS,
     LIMITS,
     clampInt,
     validateNumericField,

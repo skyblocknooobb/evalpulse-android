@@ -104,6 +104,42 @@ jobs:
             echo "::warning::Could not download Inter-4.1.zip; falling back to system font."
           fi
 
+      - name: Download Lichess ECO Opening Database (CC0)
+        run: |
+          mkdir -p /tmp/eco_tsv
+          OK=1
+          for f in a b c d e; do
+            if ! curl -L -f -sS -o "/tmp/eco_tsv/${f}.tsv" "https://raw.githubusercontent.com/lichess-org/chess-openings/master/${f}.tsv"; then
+              OK=0
+            fi
+          done
+          if [ "$OK" = "1" ]; then
+            python3 - << 'PYEOF'
+          import csv, json
+          from pathlib import Path
+          lines = []
+          for f in ['a', 'b', 'c', 'd', 'e']:
+              p = Path(f'/tmp/eco_tsv/{f}.tsv')
+              with p.open(encoding='utf-8') as fh:
+                  reader = csv.DictReader(fh, delimiter='\t')
+                  for row in reader:
+                      pgn = (row.get('pgn') or '').strip()
+                      name = (row.get('name') or '').strip()
+                      if not pgn or not name:
+                          continue
+                      toks = [t for t in pgn.split() if not t.endswith('.') and t != '...']
+                      if toks:
+                          lines.append([' '.join(toks), name])
+          out = '// Lichess chess-openings (CC0) ECO bundle\nglobalThis.EVALPULSE_EXTRA_OPENINGS = ' + json.dumps(lines, ensure_ascii=True) + ';\n'
+          Path('app/src/main/assets/opening-book-eco.js').write_text(out, encoding='utf-8')
+          Path('extension/opening-book-eco.js').write_text(out, encoding='utf-8')
+          print(f'Bundled {len(lines)} ECO opening variations')
+          PYEOF
+          else
+            echo "::warning::Could not fetch Lichess chess-openings TSVs; keeping built-in opening book."
+          fi
+          rm -rf /tmp/eco_tsv
+
       - name: Build Release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

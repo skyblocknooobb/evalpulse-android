@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EvalPulse Chess Overlay",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Free, open-source, offline-first Stockfish chess analysis overlay for Chess.com, Lichess, and TakeTakeTake.",
   "permissions": [
     "activeTab",
@@ -35,6 +35,7 @@
       ],
       "js": [
         "stockfish-bridge.js",
+        "opening-book-eco.js",
         "evalpulse-core.js",
         "sidebar.js"
       ],
