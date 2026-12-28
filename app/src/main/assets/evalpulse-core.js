@@ -163,7 +163,7 @@
       id: 'custom',
       name: 'Custom Style',
       tag: 'Sliders',
-      desc: 'Tuned by your Aggression / Risk and Simplification sliders.'
+      desc: 'Tuned by your Aggression / Risk and Simplification inputs (1–100).'
     }
   ];
 
@@ -236,8 +236,8 @@
       eloMax,
       altArrowSource: src.altArrowSource === 'max' ? 'max' : 'active',
       showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
-      customAggression: clampInt(src.customAggression, 0, 100, 50),
-      customSimplification: clampInt(src.customSimplification, 0, 100, 50),
+      customAggression: clampInt(src.customAggression, 1, 100, 50),
+      customSimplification: clampInt(src.customSimplification, 1, 100, 50),
       adaptiveDepth: Boolean(src.adaptiveDepth),
       adaptiveDepthSec: clampInt(src.adaptiveDepthSec, 5, 180, 30),
       adaptiveDepthLevel: clampInt(src.adaptiveDepthLevel, 4, 14, 8),
@@ -2328,7 +2328,7 @@
   }
 
   const api = {
-    VERSION: '4.1.1',
+    VERSION: '4.1.2',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

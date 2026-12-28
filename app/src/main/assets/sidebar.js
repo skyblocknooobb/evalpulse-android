@@ -251,13 +251,33 @@
       } else if (SITE === 'lichess.org') {
         const el = document.querySelector('.rclock-bottom .time');
         if (el) return parseClockTextToSec(el.textContent);
+      } else if (SITE === 'taketaketake.com') {
+        // Scan compact clock text nodes (e.g. "09:23") outside our sidebar; pick bottom-most visible clock
+        const candidates = [];
+        const nodes = document.querySelectorAll('span, div, time');
+        for (let i = 0; i < nodes.length; i++) {
+          const el = nodes[i];
+          if (el.children && el.children.length > 0) continue;
+          if (el.closest && el.closest('.ep-root')) continue;
+          const txt = (el.textContent || '').trim();
+          if (txt.length > 10) continue;
+          const sec = parseClockTextToSec(txt);
+          if (sec === null) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          candidates.push({ sec, top: rect.top });
+        }
+        if (candidates.length) {
+          candidates.sort((a, b) => b.top - a.top);
+          return candidates[0].sec;
+        }
       }
     } catch {}
     return null;
   }
 
   function getEffectiveDepth() {
-    if (!settings.adaptiveDepth || SITE === 'taketaketake.com') return { depth: settings.depth, adaptive: false, clockSec: null };
+    if (!settings.adaptiveDepth) return { depth: settings.depth, adaptive: false, clockSec: null };
     const clockSec = readPlayerClockSeconds();
     if (clockSec !== null && clockSec <= settings.adaptiveDepthSec) {
       return { depth: Math.min(settings.depth, settings.adaptiveDepthLevel), adaptive: true, clockSec };
@@ -1795,6 +1815,49 @@
       border-color: var(--ep-cyan);
       color: var(--ep-cyan);
     }
+    .ep-eval-strip {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      padding: 2px 1px 7px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      scrollbar-width: none;
+    }
+    .ep-eval-strip::-webkit-scrollbar { display: none; }
+    .ep-eval-pill {
+      flex: 0 0 auto;
+      font-family: var(--ep-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.08);
+      color: var(--ep-text);
+      white-space: nowrap;
+    }
+    .ep-eval-pill.pos { background: rgba(48,209,88,0.16); border-color: rgba(48,209,88,0.32); color: #7CF29A; }
+    .ep-eval-pill.neg { background: rgba(255,69,58,0.16); border-color: rgba(255,69,58,0.32); color: #FF8E87; }
+    .ep-eval-pill.mate { background: rgba(255,214,10,0.18); border-color: rgba(255,214,10,0.38); color: #FFE066; }
+    .ep-eval-pill.latest { border-color: rgba(255,255,255,0.45); box-shadow: 0 0 0 1px rgba(255,255,255,0.18); }
+    .ep-custom-card {
+      margin-top: 8px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
     .ep-hist-list {
       display: flex;
       flex-direction: column;
@@ -2076,7 +2139,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.1.1</span>
+          <span class="ep-ver">v4.1.2</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2188,7 +2251,7 @@
           </div>
 
           <!-- Recent Eval Log -->
-          <div class="ep-card">
+          <div class="ep-card" style="min-width:0;max-width:100%;overflow:hidden;">
             <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ep-muted);margin-bottom:6px;">Recent Eval Log</div>
             <div class="ep-eval-strip" id="ep-eval-strip"></div>
             <div class="ep-hist-list" id="ep-hist-list">
@@ -2284,7 +2347,7 @@
             <span>Premove Arrow (Opponent Turn Only)</span>
             <input type="checkbox" id="ep-showpremove" ${settings.showPremoveArrow ? 'checked' : ''}>
           </label>
-          ${SITE === 'taketaketake.com' ? '' : `<label class="ep-toggle-row" for="ep-adaptive-depth">
+          <label class="ep-toggle-row" for="ep-adaptive-depth">
             <span>Adaptive Depth (Time Trouble)</span>
             <input type="checkbox" id="ep-adaptive-depth" ${settings.adaptiveDepth ? 'checked' : ''}>
           </label>
@@ -2297,7 +2360,7 @@
               <label class="ep-lbl" for="ep-adaptive-level">Time-Trouble Depth</label>
               <input type="number" class="ep-inp" id="ep-adaptive-level" min="4" max="14" value="${settings.adaptiveDepthLevel}">
             </div>
-          </div>`}
+          </div>
           <div class="ep-field">
             <label class="ep-lbl" for="ep-premove-source">Premove Arrow Source</label>
             <select class="ep-sel" id="ep-premove-source">
@@ -2361,21 +2424,23 @@
           <div class="ep-style-grid" id="ep-style-grid">
             ${buildStyleCardsHtml()}
           </div>
-          <div class="ep-slider-card" id="ep-custom-sliders">
-            <div class="ep-slider-row">
-              <div class="ep-slider-hdr"><span>Aggression / Risk</span><span id="ep-agg-val">${settings.customAggression}</span></div>
-              <input type="range" class="ep-slider" id="ep-agg-slider" min="0" max="100" value="${settings.customAggression}">
-            </div>
-            <div class="ep-slider-row">
-              <div class="ep-slider-hdr"><span>Simplification</span><span id="ep-simp-val">${settings.customSimplification}</span></div>
-              <input type="range" class="ep-slider" id="ep-simp-slider" min="0" max="100" value="${settings.customSimplification}">
+          <div class="ep-custom-card" id="ep-custom-sliders">
+            <div class="ep-grid2">
+              <div class="ep-field">
+                <label class="ep-lbl" for="ep-agg-inp">Aggression / Risk <span class="ep-range">1–100</span></label>
+                <input type="number" class="ep-inp" id="ep-agg-inp" min="1" max="100" inputmode="numeric" value="${settings.customAggression}">
+              </div>
+              <div class="ep-field">
+                <label class="ep-lbl" for="ep-simp-inp">Simplification <span class="ep-range">1–100</span></label>
+                <input type="number" class="ep-inp" id="ep-simp-inp" min="1" max="100" inputmode="numeric" value="${settings.customSimplification}">
+              </div>
             </div>
           </div>
         </div>
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.1.1</div>
+          <div class="ep-about-sec">EvalPulse v4.1.2</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2398,17 +2463,17 @@
             <li><b>Engine Limit:</b> ${ENGINE_LABEL}'s <code>UCI_Elo</code> accepts exact integers inside <b>1320–3190</b>. Below 1320, Stockfish clamps to 1320 while style selection continues scaling lower.</li>
           </ul>
 
-          <div class="ep-about-sec">Custom Style Sliders</div>
+          <div class="ep-about-sec">Custom Style Inputs</div>
           <ul class="ep-about-list">
-            <li><b>Aggression / Risk (0–100):</b> Higher values favor king-zone attacks, captures, checks, sacrifices, and forward pushes—and widen the allowed Elo gap multiplier (<b>0.80×</b> at 0 up to <b>1.60×</b> at 100).</li>
-            <li><b>Simplification (0–100):</b> Higher values favor calm positional moves, safe piece trades (especially when ahead), castling, and king safety while lowering risk tolerance for loose sacrifices.</li>
-            <li><b>Auto-Switch:</b> Dragging either slider automatically selects the <b>Custom Style</b> preset and re-runs active analysis.</li>
+            <li><b>Aggression / Risk (1–100):</b> Higher values favor king-zone attacks, captures, checks, sacrifices, and forward pushes—and widen the allowed Elo gap multiplier (<b>0.80×</b> at 0 up to <b>1.60×</b> at 100).</li>
+            <li><b>Simplification (1–100):</b> Higher values favor calm positional moves, safe piece trades (especially when ahead), castling, and king safety while lowering risk tolerance for loose sacrifices.</li>
+            <li><b>Auto-Switch:</b> Editing either input (auto-clamped to 1–100) automatically selects the <b>Custom Style</b> preset and re-runs active analysis.</li>
           </ul>
 
           <div class="ep-about-sec">Adaptive Depth (Time Trouble)</div>
           <ul class="ep-about-list">
-            <li><b>Toggle &amp; Threshold:</b> When enabled, EvalPulse watches your visible game clock on <b>Chess.com</b> and <b>Lichess</b>. Once your remaining time drops at or below <b>Trigger Under (sec)</b> (5–180s), it caps search depth to <b>Time-Trouble Depth</b> (4–14).</li>
-            <li><b>Automatic Restore:</b> Above the threshold, it uses your normal <b>Depth</b> setting. Automatically hidden on <b>TakeTakeTake</b> because no live clock selector is available there.</li>
+            <li><b>Toggle &amp; Threshold:</b> When enabled, EvalPulse watches your visible game clock on <b>Chess.com</b>, <b>Lichess</b>, and <b>TakeTakeTake</b>. Once your remaining time drops at or below <b>Trigger Under (sec)</b> (5–180s), it caps search depth to <b>Time-Trouble Depth</b> (4–14).</li>
+            <li><b>Automatic Restore:</b> Above the threshold (or when no visible clock is found), it uses your normal <b>Depth</b> setting.</li>
           </ul>
 
           <div class="ep-about-sec">Arrow Legend</div>
@@ -2436,7 +2501,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.1.1</span>
+        <span>v4.1.2</span>
       </div>
     </aside>
   `;
@@ -3990,10 +4055,8 @@
       }
     };
   }
-  const aggSlider = $('ep-agg-slider');
-  const aggVal = $('ep-agg-val');
-  const simpSlider = $('ep-simp-slider');
-  const simpVal = $('ep-simp-val');
+  const aggInp = $('ep-agg-inp');
+  const simpInp = $('ep-simp-inp');
   const activateCustomStyle = () => {
     if (settings.style !== 'custom') {
       settings.style = 'custom';
@@ -4006,26 +4069,38 @@
       });
     }
   };
-  if (aggSlider) {
-    aggSlider.oninput = e => {
-      const v = Core.clampInt(e.target.value, 0, 100, 50);
-      settings.customAggression = v;
-      if (aggVal) aggVal.textContent = String(v);
+  const bindStyleNum = (el, key) => {
+    if (!el) return;
+    const applyClamp = (forceEmptyToDefault) => {
+      const raw = String(el.value || '').trim();
+      if (raw === '') {
+        if (forceEmptyToDefault) {
+          el.value = '1';
+          settings[key] = 1;
+          activateCustomStyle();
+          saveSettings();
+          if (running) syncBoardState(true);
+        }
+        return;
+      }
+      const num = parseInt(raw, 10);
+      if (Number.isNaN(num)) {
+        if (forceEmptyToDefault) el.value = String(settings[key] || 50);
+        return;
+      }
+      const clamped = Math.max(1, Math.min(100, num));
+      if (num !== clamped) el.value = String(clamped);
+      settings[key] = clamped;
       activateCustomStyle();
       saveSettings();
       if (running) syncBoardState(true);
     };
-  }
-  if (simpSlider) {
-    simpSlider.oninput = e => {
-      const v = Core.clampInt(e.target.value, 0, 100, 50);
-      settings.customSimplification = v;
-      if (simpVal) simpVal.textContent = String(v);
-      activateCustomStyle();
-      saveSettings();
-      if (running) syncBoardState(true);
-    };
-  }
+    el.oninput = () => applyClamp(false);
+    el.onchange = () => applyClamp(true);
+    el.onblur = () => applyClamp(true);
+  };
+  bindStyleNum(aggInp, 'customAggression');
+  bindStyleNum(simpInp, 'customSimplification');
 
   const adChk = $('ep-adaptive-depth');
   const adOpts = $('ep-adaptive-opts');
@@ -4195,14 +4270,10 @@
     if (adSecSync) adSecSync.value = String(settings.adaptiveDepthSec);
     const adLvlSync = $('ep-adaptive-level');
     if (adLvlSync) adLvlSync.value = String(settings.adaptiveDepthLevel);
-    const aggSync = $('ep-agg-slider');
-    const aggValSync = $('ep-agg-val');
+    const aggSync = $('ep-agg-inp');
     if (aggSync) aggSync.value = String(settings.customAggression);
-    if (aggValSync) aggValSync.textContent = String(settings.customAggression);
-    const simpSync = $('ep-simp-slider');
-    const simpValSync = $('ep-simp-val');
+    const simpSync = $('ep-simp-inp');
     if (simpSync) simpSync.value = String(settings.customSimplification);
-    if (simpValSync) simpValSync.textContent = String(settings.customSimplification);
         const altSel = $('ep-alt-source');
     if (altSel) altSel.value = settings.altArrowSource === 'max' ? 'max' : 'active';
 
