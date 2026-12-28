@@ -40,6 +40,67 @@
     { id: 'slav', label: 'Slav Defense', match: ['Slav'] }
   ];
 
+  const GAMBIT_NAME_RE = /\b(gambit|alien|stafford|fried liver|halloween|jerome|traxler|lolli|nakhmanson|rousseau|blackburne|englund|budapest|benko|evans|danish|latvian|elephant|urusov|smith-morra|wing|fantasy|bayonet|hillbilly|muzio|king's gambit|scotch gambit|vienna gambit|rasa-studier)\b/i;
+
+  function isGambitOpeningName(name) {
+    return GAMBIT_NAME_RE.test(String(name || ''));
+  }
+
+  function sanitizePreferredOpenings(rawList, legacySingle, side) {
+    const out = [];
+    const seen = new Set();
+    const pushClean = val => {
+      const s = String(val || '').trim();
+      if (!s || s === 'any' || seen.has(s)) return;
+      seen.add(s);
+      out.push(s.slice(0, 120));
+    };
+    if (Array.isArray(rawList)) {
+      for (let i = 0; i < rawList.length && out.length < 40; i++) pushClean(rawList[i]);
+    }
+    if (!out.length && legacySingle && legacySingle !== 'any') {
+      const arr = side === 'b' ? PREFERRED_BLACK_OPENINGS : PREFERRED_WHITE_OPENINGS;
+      const spec = arr.find(o => o.id === legacySingle);
+      if (spec && spec.id !== 'any') {
+        pushClean(spec.label);
+      } else {
+        pushClean(legacySingle);
+      }
+    }
+    return out;
+  }
+
+  let OPENINGS_CATALOG_CACHE = null;
+  function getAllOpeningsCatalog() {
+    ensureOpeningBookBuilt();
+    if (OPENINGS_CATALOG_CACHE) return OPENINGS_CATALOG_CACHE;
+    const extraBook = (typeof globalThis !== 'undefined' && Array.isArray(globalThis.EVALPULSE_EXTRA_OPENINGS))
+      ? globalThis.EVALPULSE_EXTRA_OPENINGS
+      : [];
+    const allLines = extraBook.length ? OPENING_BOOK.concat(extraBook) : OPENING_BOOK;
+    const byName = new Map();
+    for (let i = 0; i < allLines.length; i++) {
+      const entry = allLines[i];
+      if (!entry || entry.length < 2) continue;
+      const moves = String(entry[0] || '').trim();
+      const name = String(entry[1] || '').trim();
+      if (!moves || !name) continue;
+      const firstMove = moves.split(/\s+/)[0] || '';
+      const existing = byName.get(name);
+      // Keep the shortest canonical move sequence per named opening/variation
+      if (!existing || moves.length < existing.moves.length) {
+        byName.set(name, {
+          name,
+          moves,
+          firstMove: normalizeSanToken(firstMove),
+          isGambit: isGambitOpeningName(name)
+        });
+      }
+    }
+    OPENINGS_CATALOG_CACHE = Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return OPENINGS_CATALOG_CACHE;
+  }
+
   const VALID_PREF_WHITE = new Set(PREFERRED_WHITE_OPENINGS.map(o => o.id));
   const VALID_PREF_BLACK = new Set(PREFERRED_BLACK_OPENINGS.map(o => o.id));
 
@@ -171,6 +232,8 @@
       showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
       preferredWhiteOpening: VALID_PREF_WHITE.has(src.preferredWhiteOpening) ? src.preferredWhiteOpening : 'any',
       preferredBlackOpening: VALID_PREF_BLACK.has(src.preferredBlackOpening) ? src.preferredBlackOpening : 'any',
+      preferredWhiteOpenings: sanitizePreferredOpenings(src.preferredWhiteOpenings, src.preferredWhiteOpening, 'w'),
+      preferredBlackOpenings: sanitizePreferredOpenings(src.preferredBlackOpenings, src.preferredBlackOpening, 'b'),
       arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
@@ -1781,56 +1844,115 @@
     return arr.find(o => o.id === prefId) || arr[0];
   }
 
-  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 28, style = 'best', openingName = '', opts = null) {
+  function openingPrefMatchesName(prefStr, openingName) {
+    const p = String(prefStr || '').trim().toLowerCase();
+    const n = String(openingName || '').trim().toLowerCase();
+    if (!p || !n) return false;
+    if (n === p || n.includes(p)) return true;
+    // Handle friendly family labels like "1. e4 (King's Pawn)" or "Alien / Caro-Kann Gambit"
+    const base = p.split('(')[0].trim();
+    if (base && n.includes(base)) return true;
+    const parts = base.split('/').map(x => x.trim()).filter(Boolean);
+    return parts.some(part => n.includes(part));
+  }
+
+  function resolvePreferredFirstMoves(prefList) {
+    const catalog = getAllOpeningsCatalog();
+    const firstMoves = new Set();
+    for (let i = 0; i < prefList.length; i++) {
+      const pref = String(prefList[i] || '').trim();
+      const pl = pref.toLowerCase();
+      if (pl === 'e4' || pl.startsWith('1. e4')) { firstMoves.add('e4'); continue; }
+      if (pl === 'd4' || pl.startsWith('1. d4')) { firstMoves.add('d4'); continue; }
+      if (pl === 'c4' || pl.startsWith('1. c4')) { firstMoves.add('c4'); continue; }
+      if (pl === 'nf3' || pl.startsWith('1. nf3')) { firstMoves.add('Nf3'); continue; }
+      for (let j = 0; j < catalog.length; j++) {
+        if (openingPrefMatchesName(pref, catalog[j].name) && catalog[j].firstMove) {
+          firstMoves.add(catalog[j].firstMove);
+        }
+      }
+    }
+    return firstMoves;
+  }
+
+  function pickBookVerifiedCandidate(list, grid, bookNextMoves, maxDropCp = 30, style = 'best', openingName = '', opts = null) {
     if (!Array.isArray(list) || !list.length || !grid) {
       return null;
     }
     const side = (opts && (opts.sideToMove === 'w' || opts.sideToMove === 'b')) ? opts.sideToMove : 'w';
-    const prefId = (opts && opts.preferredOpening) ? String(opts.preferredOpening) : 'any';
-    const prefSpec = getPreferredOpeningSpec(prefId, side);
     const parsedMoves = (opts && Array.isArray(opts.moves)) ? opts.moves : [];
+    const prefList = [];
+    if (opts && Array.isArray(opts.preferredOpenings)) {
+      for (let i = 0; i < opts.preferredOpenings.length; i++) {
+        const s = String(opts.preferredOpenings[i] || '').trim();
+        if (s && s !== 'any') prefList.push(s);
+      }
+    } else if (opts && opts.preferredOpening && opts.preferredOpening !== 'any') {
+      const spec = getPreferredOpeningSpec(String(opts.preferredOpening), side);
+      prefList.push(spec && spec.id !== 'any' ? spec.label : String(opts.preferredOpening));
+    }
+
     const topCp = list[0].cp;
     const topMate = list[0].mate;
-
     const cleanBook = new Set(Array.isArray(bookNextMoves) ? bookNextMoves.map(normalizeSanToken).filter(Boolean) : []);
-    // If at ply 0 and White has a preferred opening, allow its first move even without bookNextMoves
-    if (side === 'w' && parsedMoves.length === 0 && prefSpec.firstMove) {
-      cleanBook.add(normalizeSanToken(prefSpec.firstMove));
+    const prefFirstMoves = (side === 'w' && parsedMoves.length === 0 && prefList.length)
+      ? resolvePreferredFirstMoves(prefList)
+      : new Set();
+    if (prefFirstMoves.size) {
+      prefFirstMoves.forEach(m => cleanBook.add(normalizeSanToken(m)));
     }
-    if (!cleanBook.size && prefSpec.id === 'any') return null;
+    if (!cleanBook.size && !prefList.length) return null;
 
     let bestPick = null;
     let bestScore = -Infinity;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (!c) continue;
+      // Never drop a forced mate or walk into forced mate against you
       if (topMate !== null && topMate > 0 && (c.mate === null || c.mate <= 0)) continue;
       if (c.mate !== null && c.mate < 0 && (topMate === null || topMate >= 0)) continue;
-      if ((topCp - c.cp) > maxDropCp) continue;
 
       const simple = uciToSimpleSan(grid, c.move);
       if (!simple) continue;
       const normSimple = normalizeSanToken(simple);
       const inBook = cleanBook.has(normSimple);
+      const nextName = detectOpeningName(parsedMoves.concat([normSimple])) || '';
 
-      let matchesPreferred = false;
-      if (prefSpec.id !== 'any') {
-        if (side === 'w' && parsedMoves.length === 0 && prefSpec.firstMove && normSimple === normalizeSanToken(prefSpec.firstMove)) {
-          matchesPreferred = true;
-        } else {
-          const nextName = detectOpeningName(parsedMoves.concat([normSimple])) || '';
-          if (nextName && prefSpec.match.some(kw => nextName.toLowerCase().includes(kw.toLowerCase()))) {
-            matchesPreferred = true;
+      let matchedPref = '';
+      if (prefList.length) {
+        if (side === 'w' && parsedMoves.length === 0 && prefFirstMoves.has(normSimple)) {
+          matchedPref = prefList[0];
+        } else if (nextName) {
+          for (let pIdx = 0; pIdx < prefList.length; pIdx++) {
+            if (openingPrefMatchesName(prefList[pIdx], nextName)) {
+              matchedPref = prefList[pIdx];
+              break;
+            }
           }
         }
       }
 
-      if (!inBook && !matchesPreferred) continue;
-      const affinity = getOpeningAffinityScore(style, openingName, normSimple);
-      const prefBoost = matchesPreferred ? 38 : 0;
+      if (!inBook && !matchedPref) continue;
+
+      const isGambit = isGambitOpeningName(nextName) || isGambitOpeningName(matchedPref);
+      // Gambits sacrifice material/eval upfront — give them a realistic budget while still avoiding forced mates
+      const allowedDrop = matchedPref
+        ? (isGambit ? Math.max(maxDropCp, 240) : Math.max(maxDropCp, 45))
+        : (isGambit ? Math.max(maxDropCp, 60) : maxDropCp);
+      const drop = topCp - c.cp;
+      if (drop > allowedDrop) continue;
+
+      const affinity = getOpeningAffinityScore(style, openingName || nextName, normSimple);
+      const prefBoost = matchedPref ? (isGambit ? 260 : 60) : 0;
       const score = c.cp + affinity * 12 + prefBoost;
       if (!bestPick || score > bestScore) {
-        bestPick = { cand: c, bookSan: normSimple, preferred: matchesPreferred };
+        bestPick = {
+          cand: c,
+          bookSan: normSimple,
+          preferred: Boolean(matchedPref),
+          isGambit,
+          openingName: nextName || matchedPref || openingName
+        };
         bestScore = score;
       }
     }
@@ -2173,12 +2295,14 @@
   }
 
   const api = {
-    VERSION: '4.0.1',
+    VERSION: '4.0.2',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,
     PREFERRED_WHITE_OPENINGS,
     PREFERRED_BLACK_OPENINGS,
+    getAllOpeningsCatalog,
+    isGambitOpeningName,
     LIMITS,
     clampInt,
     validateNumericField,
