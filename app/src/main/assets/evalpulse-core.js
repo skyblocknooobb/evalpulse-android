@@ -158,6 +158,12 @@
       name: 'Speed / Bullet',
       tag: 'Tempo',
       desc: 'Direct, practical tempo-gaining moves.'
+    },
+    {
+      id: 'custom',
+      name: 'Custom Style',
+      tag: 'Sliders',
+      desc: 'Tuned by your Aggression / Risk and Simplification sliders.'
     }
   ];
 
@@ -230,6 +236,11 @@
       eloMax,
       altArrowSource: src.altArrowSource === 'max' ? 'max' : 'active',
       showMaxBestArrow: Boolean(src.showMaxBestArrow || src.altArrowSource === 'max'),
+      customAggression: clampInt(src.customAggression, 0, 100, 50),
+      customSimplification: clampInt(src.customSimplification, 0, 100, 50),
+      adaptiveDepth: Boolean(src.adaptiveDepth),
+      adaptiveDepthSec: clampInt(src.adaptiveDepthSec, 5, 180, 30),
+      adaptiveDepthLevel: clampInt(src.adaptiveDepthLevel, 4, 14, 8),
       arrowColors,
       depth: clampInt(src.depth, LIMITS.depth.min, LIMITS.depth.max, LIMITS.depth.def),
       threads: clampInt(src.threads, LIMITS.threads.min, LIMITS.threads.max, LIMITS.threads.def),
@@ -661,6 +672,32 @@
         if (isCastle || isPromo) bonus += 44;
         if (developsMinor) bonus += 20;
         note = 'Bullet: Fast forcing tempo';
+      } else if (p.id === 'custom') {
+        const agg = Math.max(0, Math.min(100, opts && Number.isFinite(Number(opts.customAggression)) ? Number(opts.customAggression) : 50)) / 100;
+        const simp = Math.max(0, Math.min(100, opts && Number.isFinite(Number(opts.customSimplification)) ? Number(opts.customSimplification) : 50)) / 100;
+        mult = 0.80 + agg * 0.80;
+        if (drop > baseMaxGap * mult) continue;
+        if (isSacrifice) bonus += Math.round(90 * agg - 25 * simp);
+        if (nearEnemyKing) bonus += Math.round(70 * agg);
+        if (isCheck) bonus += Math.round(45 * agg);
+        if (isFwd) bonus += Math.round(35 * agg);
+        if (isCap) {
+          bonus += Math.round((36 + capVal * 6) * agg);
+          if (capVal >= 3) bonus += Math.round(48 * simp);
+        } else if (!isDeep) {
+          bonus += Math.round(42 * simp);
+        }
+        if (isCastle || pc === 'k') bonus += Math.round(44 * simp);
+        if (isCoreCenter) bonus += Math.round(32 + 18 * simp);
+        else if (isCenter) bonus += Math.round(18 + 12 * simp);
+        if (developsMinor) bonus += Math.round(22 + 12 * simp);
+        if (isPromo) bonus += 65;
+        bonus = Math.max(0, bonus);
+        note = agg >= 0.68
+          ? (isSacrifice ? 'Custom: Sharp sacrifice' : (nearEnemyKing ? 'Custom: Aggressive attack' : 'Custom: High-risk initiative'))
+          : (simp >= 0.68
+              ? (isCap && capVal >= 3 ? 'Custom: Simplifying trade' : (isCastle ? 'Custom: Solid king safety' : 'Custom: Calm positional play'))
+              : 'Custom: Balanced style');
       } else {
         mult = 1.10;
         if (drop > baseMaxGap * mult) continue;
@@ -2291,7 +2328,7 @@
   }
 
   const api = {
-    VERSION: '4.0.3',
+    VERSION: '4.1.1',
     START_PLACEMENT,
     PROMO_META,
     PERSONALITIES,

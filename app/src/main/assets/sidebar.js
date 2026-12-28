@@ -230,6 +230,41 @@
     }, timeoutMs);
   }
 
+  function parseClockTextToSec(txt) {
+    const s = String(txt || '').trim();
+    if (!s) return null;
+    // Matches hh:mm:ss, mm:ss, or mm:ss.d
+    const m = s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.\d+)?$/);
+    if (!m) return null;
+    const h = m[1] ? Number(m[1]) : 0;
+    const min = Number(m[2]);
+    const sec = Number(m[3]);
+    if (!Number.isFinite(h) || !Number.isFinite(min) || !Number.isFinite(sec)) return null;
+    return h * 3600 + min * 60 + sec;
+  }
+
+  function readPlayerClockSeconds() {
+    try {
+      if (SITE === 'chess.com') {
+        const el = document.querySelector('.clock-bottom .clock-time-monospace, .clock-player-turn.clock-bottom .clock-time-monospace');
+        if (el) return parseClockTextToSec(el.textContent);
+      } else if (SITE === 'lichess.org') {
+        const el = document.querySelector('.rclock-bottom .time');
+        if (el) return parseClockTextToSec(el.textContent);
+      }
+    } catch {}
+    return null;
+  }
+
+  function getEffectiveDepth() {
+    if (!settings.adaptiveDepth || SITE === 'taketaketake.com') return { depth: settings.depth, adaptive: false, clockSec: null };
+    const clockSec = readPlayerClockSeconds();
+    if (clockSec !== null && clockSec <= settings.adaptiveDepthSec) {
+      return { depth: Math.min(settings.depth, settings.adaptiveDepthLevel), adaptive: true, clockSec };
+    }
+    return { depth: settings.depth, adaptive: false, clockSec };
+  }
+
   function nativeAnalyze(fen) {
     setSearchingState(true);
     const isOppTurn = (typeof currentSide !== 'undefined' && typeof playerColor !== 'undefined' && currentSide !== playerColor);
@@ -237,13 +272,14 @@
     const playerElo = getEffectiveElo(!isOppTurn);
     const engineElo = isOppTurn ? 3200 : playerElo;
     const engineMax = isOppTurn ? true : Boolean(settings.isMaxElo);
+    const depInfo = getEffectiveDepth();
     updateSummaryLabels();
     try {
       if (hasNativeBridge() && window.NativeStockfish.analyze) {
         const ret = window.NativeStockfish.analyze(
           fen,
           engineElo,
-          settings.depth,
+          depInfo.depth,
           settings.multiPv,
           IS_EXT_SHIM ? 1 : settings.threads,
           settings.hash,
@@ -2040,7 +2076,7 @@
             <path d="M2 13h4l2-5 3 10 3-13 2 8h6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ep-cyan)"/>
           </svg>
           <span>Eval<span class="ep-brand-acc">Pulse</span></span>
-          <span class="ep-ver">v4.0.3</span>
+          <span class="ep-ver">v4.1.1</span>
         </div>
         <div class="ep-hdr-actions">
           <button type="button" class="ep-icon-btn" id="ep-theme-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
@@ -2154,6 +2190,7 @@
           <!-- Recent Eval Log -->
           <div class="ep-card">
             <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ep-muted);margin-bottom:6px;">Recent Eval Log</div>
+            <div class="ep-eval-strip" id="ep-eval-strip"></div>
             <div class="ep-hist-list" id="ep-hist-list">
               <div class="ep-hist-empty">Start analysis to track eval shifts.</div>
             </div>
@@ -2247,6 +2284,20 @@
             <span>Premove Arrow (Opponent Turn Only)</span>
             <input type="checkbox" id="ep-showpremove" ${settings.showPremoveArrow ? 'checked' : ''}>
           </label>
+          ${SITE === 'taketaketake.com' ? '' : `<label class="ep-toggle-row" for="ep-adaptive-depth">
+            <span>Adaptive Depth (Time Trouble)</span>
+            <input type="checkbox" id="ep-adaptive-depth" ${settings.adaptiveDepth ? 'checked' : ''}>
+          </label>
+          <div class="ep-grid2" id="ep-adaptive-opts" style="${settings.adaptiveDepth ? '' : 'opacity:0.55;'}">
+            <div class="ep-field">
+              <label class="ep-lbl" for="ep-adaptive-sec">Trigger Under (sec)</label>
+              <input type="number" class="ep-inp" id="ep-adaptive-sec" min="5" max="180" value="${settings.adaptiveDepthSec}">
+            </div>
+            <div class="ep-field">
+              <label class="ep-lbl" for="ep-adaptive-level">Time-Trouble Depth</label>
+              <input type="number" class="ep-inp" id="ep-adaptive-level" min="4" max="14" value="${settings.adaptiveDepthLevel}">
+            </div>
+          </div>`}
           <div class="ep-field">
             <label class="ep-lbl" for="ep-premove-source">Premove Arrow Source</label>
             <select class="ep-sel" id="ep-premove-source">
@@ -2310,11 +2361,21 @@
           <div class="ep-style-grid" id="ep-style-grid">
             ${buildStyleCardsHtml()}
           </div>
+          <div class="ep-slider-card" id="ep-custom-sliders">
+            <div class="ep-slider-row">
+              <div class="ep-slider-hdr"><span>Aggression / Risk</span><span id="ep-agg-val">${settings.customAggression}</span></div>
+              <input type="range" class="ep-slider" id="ep-agg-slider" min="0" max="100" value="${settings.customAggression}">
+            </div>
+            <div class="ep-slider-row">
+              <div class="ep-slider-hdr"><span>Simplification</span><span id="ep-simp-val">${settings.customSimplification}</span></div>
+              <input type="range" class="ep-slider" id="ep-simp-slider" min="0" max="100" value="${settings.customSimplification}">
+            </div>
+          </div>
         </div>
 
         <!-- About Tab -->
         <div class="ep-sb-pane" id="ep-pane-about">
-          <div class="ep-about-sec">EvalPulse v4.0.3</div>
+          <div class="ep-about-sec">EvalPulse v4.1.1</div>
           <div class="ep-rs" style="margin-bottom:6px;">
             Unified ${ENGINE_LABEL} sidebar for Chess.com, Lichess, and TakeTakeTake. Free, open-source, and offline-first.
           </div>
@@ -2335,6 +2396,19 @@
             <li><b>Your Turn Only:</b> Your rolled Elo stays locked during the opponent's turn and only rolls a new number when it becomes your turn again.</li>
             <li><b>Opponent Strength:</b> The opponent's turn always calculates at <b>3200 (Max)</b> so threat arrows and forced-mate replies use full Stockfish strength.</li>
             <li><b>Engine Limit:</b> ${ENGINE_LABEL}'s <code>UCI_Elo</code> accepts exact integers inside <b>1320–3190</b>. Below 1320, Stockfish clamps to 1320 while style selection continues scaling lower.</li>
+          </ul>
+
+          <div class="ep-about-sec">Custom Style Sliders</div>
+          <ul class="ep-about-list">
+            <li><b>Aggression / Risk (0–100):</b> Higher values favor king-zone attacks, captures, checks, sacrifices, and forward pushes—and widen the allowed Elo gap multiplier (<b>0.80×</b> at 0 up to <b>1.60×</b> at 100).</li>
+            <li><b>Simplification (0–100):</b> Higher values favor calm positional moves, safe piece trades (especially when ahead), castling, and king safety while lowering risk tolerance for loose sacrifices.</li>
+            <li><b>Auto-Switch:</b> Dragging either slider automatically selects the <b>Custom Style</b> preset and re-runs active analysis.</li>
+          </ul>
+
+          <div class="ep-about-sec">Adaptive Depth (Time Trouble)</div>
+          <ul class="ep-about-list">
+            <li><b>Toggle &amp; Threshold:</b> When enabled, EvalPulse watches your visible game clock on <b>Chess.com</b> and <b>Lichess</b>. Once your remaining time drops at or below <b>Trigger Under (sec)</b> (5–180s), it caps search depth to <b>Time-Trouble Depth</b> (4–14).</li>
+            <li><b>Automatic Restore:</b> Above the threshold, it uses your normal <b>Depth</b> setting. Automatically hidden on <b>TakeTakeTake</b> because no live clock selector is available there.</li>
           </ul>
 
           <div class="ep-about-sec">Arrow Legend</div>
@@ -2362,7 +2436,7 @@
 
       <div class="ep-sb-ftr">
         <span>${ADAPTER.name} · ${ENGINE_LABEL}</span>
-        <span>v4.0.3</span>
+        <span>v4.1.1</span>
       </div>
     </aside>
   `;
@@ -2585,7 +2659,22 @@
       last.whiteCp = whiteCp;
     } else {
       evalHistory.unshift({ label, evStr, whiteCp });
-      if (evalHistory.length > 6) evalHistory.pop();
+      if (evalHistory.length > 12) evalHistory.pop();
+    }
+    const strip = $('ep-eval-strip');
+    if (strip) {
+      if (!evalHistory.length) {
+        strip.innerHTML = '';
+        strip.style.display = 'none';
+      } else {
+        strip.style.display = 'flex';
+        strip.innerHTML = evalHistory.slice(0, 12).map((item, idx) => {
+          const isMate = /^[-+]?M/i.test(String(item.evStr || ''));
+          const cls = isMate ? ' mate' : (item.whiteCp > 80 ? ' pos' : (item.whiteCp < -80 ? ' neg' : ''));
+          const latest = idx === 0 ? ' latest' : '';
+          return `<span class="ep-eval-pill${cls}${latest}">${item.evStr}</span>`;
+        }).join('');
+      }
     }
     const box = $('ep-hist-list');
     if (!box) return;
@@ -2593,7 +2682,7 @@
       box.innerHTML = '<div class="ep-hist-empty">Start analysis to track eval shifts.</div>';
       return;
     }
-    box.innerHTML = evalHistory.map(item => {
+    box.innerHTML = evalHistory.slice(0, 6).map(item => {
       const cls = item.whiteCp > 80 ? ' pos' : (item.whiteCp < -80 ? ' neg' : '');
       return `<div class="ep-hist-item"><span>${item.label}</span><span class="ep-hist-ev${cls}">${item.evStr}</span></div>`;
     }).join('');
@@ -2972,7 +3061,7 @@
         : null;
       const picked = bookPick
         ? { cand: bookPick.cand, note: `Book Theory: ${bookPick.bookSan}` }
-        : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide });
+        : Core.pickPersonalityMove(list, g, settings.style, playerColor, getEffectiveElo(false), { epSquare: fenState.epSquare, sideToMove: currentSide, customAggression: settings.customAggression, customSimplification: settings.customSimplification });
       if (!picked) return;
       const chosen = picked.cand;
       const parsed = Core.parseUciMove(chosen.move);
@@ -3094,7 +3183,7 @@
         if (baseFen === lastFen && currentSide !== playerColor && settings.showPremoveArrow && settings.premoveSource === 'personality' && pmList.length > 0 && pmGrid) {
           const pickedPm = Core.pickPersonalityMove(
             pmList, pmGrid, settings.style, playerColor, getEffectiveElo(false),
-            { epSquare: pmEp, sideToMove: playerColor }
+            { epSquare: pmEp, sideToMove: playerColor, customAggression: settings.customAggression, customSimplification: settings.customSimplification }
           );
           if (pickedPm && pickedPm.cand && pickedPm.cand.move) {
             lastPremoveMove = pickedPm.cand.move.toLowerCase();
@@ -3901,7 +3990,73 @@
       }
     };
   }
-  const pmSourceSel = $('ep-premove-source');
+  const aggSlider = $('ep-agg-slider');
+  const aggVal = $('ep-agg-val');
+  const simpSlider = $('ep-simp-slider');
+  const simpVal = $('ep-simp-val');
+  const activateCustomStyle = () => {
+    if (settings.style !== 'custom') {
+      settings.style = 'custom';
+      root.querySelectorAll('.ep-style-card').forEach(c => {
+        const isAct = c.getAttribute('data-style') === 'custom';
+        c.classList.toggle('act', isAct);
+        const tagEl = c.querySelector('.ep-style-tag');
+        const pObj = Core.PERSONALITIES.find(x => x.id === c.getAttribute('data-style'));
+        if (tagEl && pObj) tagEl.textContent = isAct ? 'Selected' : pObj.tag;
+      });
+    }
+  };
+  if (aggSlider) {
+    aggSlider.oninput = e => {
+      const v = Core.clampInt(e.target.value, 0, 100, 50);
+      settings.customAggression = v;
+      if (aggVal) aggVal.textContent = String(v);
+      activateCustomStyle();
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+  if (simpSlider) {
+    simpSlider.oninput = e => {
+      const v = Core.clampInt(e.target.value, 0, 100, 50);
+      settings.customSimplification = v;
+      if (simpVal) simpVal.textContent = String(v);
+      activateCustomStyle();
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+
+  const adChk = $('ep-adaptive-depth');
+  const adOpts = $('ep-adaptive-opts');
+  const adSec = $('ep-adaptive-sec');
+  const adLvl = $('ep-adaptive-level');
+  if (adChk) {
+    adChk.onchange = e => {
+      settings.adaptiveDepth = Boolean(e.target.checked);
+      if (adOpts) adOpts.style.opacity = settings.adaptiveDepth ? '' : '0.55';
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+  if (adSec) {
+    adSec.onchange = e => {
+      settings.adaptiveDepthSec = Core.clampInt(e.target.value, 5, 180, 30);
+      adSec.value = String(settings.adaptiveDepthSec);
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+  if (adLvl) {
+    adLvl.onchange = e => {
+      settings.adaptiveDepthLevel = Core.clampInt(e.target.value, 4, 14, 8);
+      adLvl.value = String(settings.adaptiveDepthLevel);
+      saveSettings();
+      if (running) syncBoardState(true);
+    };
+  }
+
+    const pmSourceSel = $('ep-premove-source');
   if (pmSourceSel) {
     pmSourceSel.onchange = e => {
       settings.premoveSource = e.target.value === 'personality' ? 'personality' : 'max';
@@ -4033,6 +4188,21 @@
 
     const pmSel = $('ep-premove-source');
     if (pmSel) pmSel.value = settings.premoveSource === 'personality' ? 'personality' : 'max';
+        setChk('ep-adaptive-depth', settings.adaptiveDepth);
+    const adOptsSync = $('ep-adaptive-opts');
+    if (adOptsSync) adOptsSync.style.opacity = settings.adaptiveDepth ? '' : '0.55';
+    const adSecSync = $('ep-adaptive-sec');
+    if (adSecSync) adSecSync.value = String(settings.adaptiveDepthSec);
+    const adLvlSync = $('ep-adaptive-level');
+    if (adLvlSync) adLvlSync.value = String(settings.adaptiveDepthLevel);
+    const aggSync = $('ep-agg-slider');
+    const aggValSync = $('ep-agg-val');
+    if (aggSync) aggSync.value = String(settings.customAggression);
+    if (aggValSync) aggValSync.textContent = String(settings.customAggression);
+    const simpSync = $('ep-simp-slider');
+    const simpValSync = $('ep-simp-val');
+    if (simpSync) simpSync.value = String(settings.customSimplification);
+    if (simpValSync) simpValSync.textContent = String(settings.customSimplification);
         const altSel = $('ep-alt-source');
     if (altSel) altSel.value = settings.altArrowSource === 'max' ? 'max' : 'active';
 
